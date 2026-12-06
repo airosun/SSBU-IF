@@ -42,7 +42,7 @@ const myName = () => { const n = $('#name').value.trim() || 'Player'; localStora
 fetch('/api/data').then((r) => r.json()).then((d) => {
   DATA = d;
   const saved = JSON.parse(localStorage.getItem('ssbuif-team') || '[]');
-  team = saved.filter((t) => FD(t)).map((t) => ({ fid: t.fid, aid: DATA.assists[t.aid] ? t.aid : null }));
+  team = saved.filter((t) => DATA.fighters[t.fid]).map((t) => ({ fid: t.fid, aid: DATA.assists[t.aid] ? t.aid : null, form: DATA.fighters[t.fid].forms && DATA.fighters[t.fid].forms[t.form] ? t.form : undefined }));
   const lastRoom = sessionStorage.getItem('ssbuif-room');
   if (lastRoom) socket.emit('join', { code: lastRoom, name: myName(), token });
 });
@@ -97,10 +97,12 @@ function renderBuilder() {
     const a = t.aid && DATA.assists[t.aid];
     html += `<div class="tslot filled"><button class="x" data-rm="${i}">✕</button><span class="lbl">${lbl}</span>
       <span class="nm" data-focus="${f.id}"><i class="tdot t-${f.type}"></i>${esc(f.name)}</span>
+      ${DATA.fighters[t.fid].forms ? `<select data-form="${i}" class="formSel">${DATA.fighters[t.fid].formOrder.map((fn) => `<option value="${fn}" ${fn === (t.form || DATA.fighters[t.fid].startForm) ? 'selected' : ''}>Start: ${esc(fn)}</option>`).join('')}</select>` : ''}
       <select data-ast="${i}">${opts}</select>${a ? `<span class="star">${spiritIcon(a)} ${a.series === f.series ? '★ series' : ''}${a.series === f.series && a.type === f.type ? ' · ' : ''}${a.type === f.type ? '◆ type +50% stats' : ''}${a.series !== f.series && a.type !== f.type ? esc(a.trigger) : ''}</span>` : ''}</div>`;
   }
   $('#team').innerHTML = html;
   $('#team').querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => { team.splice(+b.dataset.rm, 1); saveTeam(); renderBuilder(); });
+  $('#team').querySelectorAll('[data-form]').forEach((s) => s.onchange = () => { team[+s.dataset.form].form = s.value; saveTeam(); renderBuilder(); });
   $('#team').querySelectorAll('[data-ast]').forEach((s) => s.onchange = () => { team[+s.dataset.ast].aid = s.value || null; saveTeam(); renderBuilder(); });
   $('#team').querySelectorAll('[data-focus]').forEach((s) => s.onclick = () => { focusF = s.dataset.focus; renderBuilder(); });
   $('#fGrid').innerHTML = Object.values(DATA.fighters).map((f) => `<div class="gcell ${team.some((t) => t.fid === f.id) ? 'picked' : ''} ${focusF === f.id ? 'focus' : ''}" data-f="${f.id}">${portrait(f)}<div class="nm"><i class="tdot t-${f.type}"></i> ${esc(f.name)}</div></div>`).join('');
@@ -166,11 +168,15 @@ function patternFor(u, sideIdx) {
     const lp = patternFor(lu, sideIdx);
     return lp.none ? pattern(FD(lu), lu, { type: 'attack' }) : lp;
   }
-  if (sideIdx !== you || !plan || !isMyTurn()) return pattern(f, u, { type: 'attack' });
-  const act = actionOf(u.uid);
+  const planning = sideIdx === you && plan && isMyTurn();
+  // during a resolving turn (either side) the locked-in action decides the arrows
+  const act = planning ? actionOf(u.uid) : ((sideOf(sideIdx).actions || {})[u.uid] || { type: 'attack' });
+  if (act.type === 'combo') return pattern(f, u, { type: 'attack' });
   const ctx = {};
-  const across = enemyAt(colIn(you, u.uid));
-  if (across) ctx.copied = FD(across);
+  const col = sideOf(sideIdx).slots.indexOf(u.uid);
+  const auid = col >= 0 ? sideOf(1 - sideIdx).slots[col] : null;
+  const across = auid ? sideOf(1 - sideIdx).units[auid] : null;
+  if (across && !across.ko) ctx.copied = FD(across);
   return pattern(f, u, act, ctx);
 }
 const plannedFs = () => (plan ? Object.values(plan.actions).filter((a) => a.type === 'final').length : 0);
@@ -474,6 +480,7 @@ function floats(events) {
     else if (e.t === 'break') { txt = 'BREAK!'; cls = 'crit'; }
     else if (e.t === 'status') { txt = (STATUS_SHORT[e.s] || e.s).toUpperCase(); cls = 'info'; }
     else if (e.t === 'enter') { txt = 'IN!'; cls = 'info'; }
+    else if (e.t === 'form') { txt = e.form.toUpperCase() + '!'; cls = 'info'; }
     if (txt === null) continue;
     const el = document.createElement('div');
     el.className = 'float ' + cls; el.textContent = txt;
@@ -501,9 +508,37 @@ function animFor(step, u) {
   return FD(u).dmg === 'Phys' ? 'slash' : 'shot';
 }
 
+function laneOf(uid) {
+  for (let si = 0; si < 2; si++) {
+    const s = sideOf(si); if (!s) continue;
+    const c = s.slots.indexOf(uid); if (c >= 0) return c;
+    for (const [b, ps] of Object.entries(s.stacks || {})) if (ps.includes(uid)) return s.slots.indexOf(b);
+  }
+  return 9;
+}
+// announce Spirit activations one at a time, left to right
+async function spiritSplash(events) {
+  const seen = new Set();
+  const list = events.filter((e) => e.t === 'spirit' && DATA.assists[e.aid] && !seen.has(e.uid) && seen.add(e.uid))
+    .map((e) => ({ e, col: laneOf(e.uid), u: unitById(e.uid) }))
+    .sort((a, b) => a.col - b.col || ((a.u && a.u.side) === you) - ((b.u && b.u.side) === you));
+  for (const { e, u } of list) {
+    const a = DATA.assists[e.aid];
+    const el = document.createElement('div');
+    const mine = u && u.side === you;
+    el.className = 'spiritSplash ' + (mine ? 'mine' : 'enemy');
+    el.style.animationDuration = (1.5 * speed) + 's';
+    el.innerHTML = `<div class="spImg t-${a.type}"><img src="images/spirits/${a.art}.png" alt="" onerror="this.remove()"></div><div class="spTxt"><div class="spSkill">${esc(a.skillName)}</div><div class="spName">${esc(a.name)}${u ? ` · ${esc(FD(u).name)}` : ''}</div></div>`;
+    document.body.appendChild(el);
+    await wait(1250);
+    setTimeout(() => el.remove(), 400 * speed);
+  }
+}
+
 async function playStep(step) {
   const actorU = step.actor ? unitById(step.actor) : null;
   if (step.logs.length) appendLogs(step.logs);
+  if (!['turn', 'wave', 'move'].includes(step.kind) && step.events.some((e) => e.t === 'spirit')) await spiritSplash(step.events);
   if (step.kind === 'turn') {
     applySnap(step.snap); render();
     turnBanner(step.side === you ? 'YOUR TURN' : `${sideOf(step.side).name.toUpperCase()}'S TURN`, step.side === you);
@@ -530,8 +565,10 @@ async function playStep(step) {
   }
   if (step.kind === 'final' && !step.small && actorU) {
     const f = FD(actorU);
+    const fsArt = actorU.fid === 'pt' ? DATA.fighters.pt.art : f.art; // Pokémon Trainer shows the Trainer; Pyra/Mythra shows whoever is out
+    const fsWho = actorU.fid === 'pt' ? DATA.fighters.pt.name : actorU.fid === 'pyra' ? f.form : f.name;
     const o = $('#fsOverlay');
-    o.innerHTML = `<div class="fsWrap"><div class="fsPort" style="animation-duration:${1.9 * speed}s"><img src="images/${f.art}.png" alt="" onerror="this.remove()"></div><div class="fsTitle">FINAL SMASH</div><div class="fsName">${esc(step.label)}</div><div class="fsWho">${esc(f.name)}</div></div>`;
+    o.innerHTML = `<div class="fsWrap"><div class="fsPort" style="animation-duration:${1.9 * speed}s"><img src="images/${fsArt}.png" alt="" onerror="this.remove()"></div><div class="fsTitle">FINAL SMASH</div><div class="fsName">${esc(step.label)}</div><div class="fsWho">${esc(fsWho)}</div></div>`;
     o.classList.add('open');
     await wait(1900);
     o.classList.remove('open');
@@ -595,14 +632,35 @@ async function playQueue() {
   renderResult();
 }
 
+function statsHTML() {
+  const S = view.stats || {};
+  const rows = (si) => {
+    const ids = new Set(Object.keys(sideOf(si).units));
+    for (const [uid, x] of Object.entries(S)) if (x.side === si) ids.add(uid);
+    return [...ids].map((uid) => {
+      const u = sideOf(si).units[uid] || S[uid];
+      const x = S[uid] || {};
+      const f = DATA.fighters[(u && u.fid) || x.fid];
+      if (!f) return '';
+      const ko = sideOf(si).units[uid] ? sideOf(si).units[uid].ko : true;
+      const a = (u && u.aid) || x.aid;
+      return { html: `<tr class="${ko ? 'ko' : ''}"><td class="who"><div class="whoIn">${portrait(f)}<span>${esc(f.name)}${x.wave && view.mode === 'pve' && si === 1 ? ` <i class="muted">W${x.wave}</i>` : ''}${a && DATA.assists[a] ? `<br><small class="muted">${esc(DATA.assists[a].name)}</small>` : ''}</span></div></td><td>${x.dealt || 0}</td><td>${x.taken || 0}</td><td>${x.healed || 0}</td><td>${x.kos || 0}</td><td>${x.skills || 0}</td><td>${x.fs || 0}</td></tr>`, dealt: x.dealt || 0 };
+    }).filter(Boolean).sort((p, q) => q.dealt - p.dealt).map((r) => r.html).join('');
+  };
+  const table = (si, title) => `<h4>${esc(title)}</h4><table class="bstats"><thead><tr><th>Fighter</th><th title="Damage dealt">Dealt</th><th title="Damage taken">Taken</th><th title="HP healed">Healed</th><th>KOs</th><th title="Skills used">Skills</th><th title="Final Smashes">FS</th></tr></thead><tbody>${rows(si)}</tbody></table>`;
+  return `<div class="statsWrap">${table(you, sideOf(you).name + ' (you)')}${table(1 - you, view.mode === 'pve' ? 'CPU waves' : sideOf(1 - you).name)}</div>`;
+}
+$('#btnResults').onclick = () => { $('#result').classList.add('open'); $('#btnResults').hidden = true; };
 function renderResult() {
   const r = $('#result');
+  $('#btnResults').hidden = true;
   if (!view || view.phase !== 'over') { r.classList.remove('open'); return; }
   const win = view.winner === you;
   const txt = view.winner === -1 ? 'DRAW' : win ? 'VICTORY' : 'DEFEAT';
   const sub = view.mode === 'pve' ? (win ? `All ${view.waves} waves cleared!` : `Fell on wave ${view.wave}.`) : view.winner === -1 ? '' : `${esc(view.sides[view.winner].name)} wins!`;
-  r.innerHTML = `<div class="sheet result"><div class="muted">GAME!</div><div class="big-t">${txt}</div><p>${sub}</p><div class="stack"><button class="big" id="btnRematch">Rematch</button><button class="ghost" id="btnHome">Home</button></div></div>`;
+  r.innerHTML = `<div class="sheet result"><div class="muted">GAME!</div><div class="big-t">${txt}</div><p>${sub}</p>${statsHTML()}<div class="stack"><button class="big" id="btnRematch">Rematch</button><button class="ghost" id="btnBoard">View board</button><button class="ghost" id="btnHome">Home</button></div></div>`;
   setTimeout(() => r.classList.add('open'), 600);
+  $('#btnBoard').onclick = () => { r.classList.remove('open'); $('#btnResults').hidden = false; };
   $('#btnRematch').onclick = () => { r.classList.remove('open'); view = null; seenKey = ''; socket.emit('rematch'); };
   $('#btnHome').onclick = leave;
 }

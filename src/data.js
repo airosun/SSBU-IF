@@ -16,7 +16,7 @@ const ROWS = [
   ['ike', 'Ike', 'Fire Emblem', 'Attack', 'Phys', 'L R', 105, 110, 80, 40, 65, 'Front', 3, 'ike'],
   ['robin', 'Robin', 'Fire Emblem', 'Dark', 'Special', 'F L R', 80, 70, 60, 100, 70, 'Right', 2, 'robin'],
   ['pikachu', 'Pikachu', 'Pokémon', 'Shield', 'Special', 'F L R', 65, 70, 70, 100, 75, 'Left', 2, 'pikachu'],
-  ['pt', 'Pokémon Trainer', 'Pokémon', 'Shield', 'Special', 'F', 85, 70, 90, 95, 80, 'Right', 2, 'pt-squirtle'],
+  ['pt', 'Pokémon Trainer', 'Pokémon', 'Shield', 'Special', 'F', 85, 70, 90, 95, 80, 'Right', 2, 'pt'],
   ['lucario', 'Lucario', 'Pokémon', 'Grab', 'Special', 'F', 90, 75, 70, 115, 70, 'Front', 3, 'lucario'],
   ['kirby', 'Kirby', 'Kirby', 'Grab', 'Phys', 'F R', 70, 85, 70, 85, 90, 'Right', 2, 'kirby'],
   ['mk', 'Meta Knight', 'Kirby', 'Dark', 'Phys', 'L R', 75, 105, 85, 50, 85, 'Left', 2, 'mk'],
@@ -61,7 +61,7 @@ const ROWS = [
   ['pacman', 'Pac-Man', 'Pac-Man', 'Grab', 'Phys', 'F L R', 85, 80, 80, 70, 65, 'Front', 3, 'pacman'],
   ['simon', 'Simon', 'Castlevania', 'Light', 'Phys', 'F L', 105, 100, 85, 60, 50, 'Left', 4, 'simon'],
   ['ken', 'Ken', 'Street Fighter', 'Attack', 'Phys', 'F', 95, 120, 80, 60, 65, 'Right', 3, 'ken'],
-  ['pyra', 'Pyra/Mythra', 'Xenoblade', 'Light', 'Special', 'F R', 85, 80, 70, 95, 70, 'Front', 3, 'pyra'],
+  ['pyra', 'Pyra/Mythra', 'Xenoblade', 'Attack', 'Phys', 'F', 95, 120, 85, 60, 60, 'Front', 3, 'pyra'],
   ['cloud', 'Cloud', 'Final Fantasy', 'Attack', 'Phys', 'F L', 90, 115, 75, 55, 65, 'Right', 3, 'cloud'],
   ['hero', 'Hero', 'Dragon Quest', 'Light', 'Special', 'F', 100, 80, 80, 90, 70, 'Left', 3, 'hero'],
   ['joker', 'Joker', 'Persona', 'Dark', 'Special', 'F R', 75, 90, 65, 100, 70, 'Right', 2, 'joker'],
@@ -103,7 +103,7 @@ const SKILLS = {
   ike: ['Aether', 3, 1, 'Ike attacks and heals 30% of the damage he deals.'],
   robin: ['Levin Sword', 3, 1, 'Robin attacks; for this turn and next, her attacks also hit adjacent lanes for 30% and cause Zap.'],
   pikachu: ['Thunder', 3, 1, 'Replaces his attack: Special hit on the enemy across only (↑) that causes Zap.'],
-  pt: ['Pokémon Change', 2, 0, 'Pick a Pokémon to send out, then it attacks: Squirtle (Shield · Special · ↑), Ivysaur (Grab · Physical · ↖ ↑) or Charizard (Attack · Physical · ↖ ↑). HP carries over as a percentage.', ['Squirtle', 'Ivysaur', 'Charizard']],
+  pt: ['Pokémon Change', 2, 0, 'Swap to the next Pokémon (Squirtle → Ivysaur → Charizard → Squirtle), keeping HP %, then it attacks. Squirtle: Shield · Special · ↑. Ivysaur: Grab · Physical · ↖ ↑. Charizard: Attack · Physical · ↖ ↑.'],
   lucario: ['Double Team', 3, 1, 'Dodges the first attack aimed at Lucario this enemy turn and counterattacks. Passive Aura: +1% damage for every 2% HP lost.'],
   kirby: ['Inhale', 4, 3, 'Copies the skill of the enemy across and uses it right away (Kirby only attacks if the copied skill is an Attack skill).'],
   mk: ['Dimensional Cape', 3, 1, 'Takes no damage this enemy turn.'],
@@ -148,7 +148,7 @@ const SKILLS = {
   pacman: ['Bonus Fruit', 3, 1, 'Pick a fruit, then attack: Cherry (heal 15% first), Bell (targets are Stunned) or Key (+60% damage).', ['Cherry', 'Bell', 'Key']],
   simon: ['Holy Water', 3, 1, 'This attack Burns and deals +50% to Dark enemies.'],
   ken: ['Shoryuken', 3, 1, 'This attack is a guaranteed crit and Burns.'],
-  pyra: ['Blade Swap', 2, 0, 'Pick a Blade, then attack: Pyra (+40% damage and Burn) or Mythra (hits twice at 60%).', ['Pyra', 'Mythra']],
+  pyra: ['Blade Swap', 2, 0, 'Switch Blades (Pyra ⇄ Mythra), keeping HP %, then attack. Pyra: Attack · Physical · ↑. Mythra: Light · Physical · ↑ ↗.'],
   cloud: ['Limit Break', 4, 2, 'Cloud doesn\'t attack this turn; his next attack deals +100% and counts as a weak-point hit.'],
   hero: ['Command Selection', 3, 1, 'Pick a spell, then attack: Kazap (+60% and Zap), Bang (light hits on the enemies across and on both sides) or Heal (heal 25% first).', ['Kazap', 'Bang', 'Heal']],
   joker: ['Tetrakarn', 3, 1, 'Reflects the first attack aimed at Joker this enemy turn, Physical or Special.'],
@@ -270,7 +270,7 @@ const FINALS = {
   pacman: ['Super Pac-Man', 'Physical hits on every enemy.'],
   simon: ['Grand Cross', 'Special hits on the enemies across and on both sides.'],
   ken: ['Shinryuken', 'Huge physical hit to the front; the target is broken instantly.'],
-  pyra: ['Burning Sword / Sacred Arrow', 'Special hits on the enemies across and on both sides.'],
+  pyra: ['Burning Sword / Sacred Arrow', 'Depends on who is out. Pyra: a huge Physical slash across + Burn. Mythra: Special arrows on every enemy.'],
   cloud: ['Omnislash', 'Massive physical hit to the front.'],
   hero: ['Gigaslash', 'Special hits on every enemy.'],
   joker: ['All-Out Attack', 'Special hits on every enemy.'],
@@ -502,6 +502,17 @@ const FORMS = {
     Ivysaur: ['Grab', 'Phys', 'F L', 95, 85, 80, 75, 65, 'Front', 3, 'pt-ivysaur'],
     Charizard: ['Attack', 'Phys', 'F L', 110, 90, 75, 80, 45, 'Right', 3, 'pt-charizard'],
   },
+  pyra: {
+    Pyra: ['Attack', 'Phys', 'F', 95, 120, 85, 60, 60, 'Front', 3, 'pyra-pyra'],
+    Mythra: ['Light', 'Phys', 'F R', 80, 100, 65, 80, 75, 'Right', 2, 'pyra-mythra'],
+  },
+};
+// per-form Final Smash overrides: [name, text, shape]
+const FORM_FINALS = {
+  pyra: {
+    Pyra: ['Burning Sword', 'A huge Physical slash on the enemy across that inflicts Burn.', 'F'],
+    Mythra: ['Sacred Arrow', 'Special light arrows hit every enemy.', 'all'],
+  },
 };
 
 const fighters = {};
@@ -517,7 +528,10 @@ for (const r of ROWS) {
     fighters[id].forms = {};
     for (const [fn, v] of Object.entries(FORMS[id])) {
       fighters[id].forms[fn] = { type: v[0], dmg: v[1], arrows: v[2].split(' '), hp: v[3], patk: v[4], pdef: v[5], satk: v[6], sdef: v[7], weak: v[8], break: v[9], art: v[10] };
+      const ff = FORM_FINALS[id] && FORM_FINALS[id][fn];
+      if (ff) fighters[id].forms[fn].final = { name: ff[0], text: ff[1], shape: ff[2] };
     }
+    fighters[id].formOrder = Object.keys(FORMS[id]);
     fighters[id].startForm = Object.keys(FORMS[id])[0];
   }
 }
@@ -527,7 +541,7 @@ function formOf(fid, form) {
   const f = fighters[fid];
   if (!form || !f.forms || !f.forms[form]) return f;
   const k = fid + ':' + form;
-  if (!formCache[k]) formCache[k] = { ...f, ...f.forms[form], name: `${f.name} (${form})`, form };
+  if (!formCache[k]) formCache[k] = { ...f, ...f.forms[form], name: `${f.name} (${form})`, form, cardArt: f.forms[form].art };
   return formCache[k];
 }
 
@@ -540,6 +554,93 @@ for (const [id, sp] of Object.entries(SPIRITS)) {
   assists[id].effectText = assists[id].effect_text;
   delete assists[id].effect_text;
 }
+// skill names announced when a Spirit activates
+const SKILL_NAMES = {
+  meter_gain: 'Cheer Squad',
+  nintendog: 'Pack Dodge',
+  spook: 'Spook',
+  isaac: 'Magikoopa Shove',
+  chainChomp: 'Chomp',
+  waluigi: 'Wah Kick',
+  arcadeBunny: 'Poltergust',
+  wright: 'Ground Pound',
+  nikki: 'Cane Guard',
+  sheriff: 'Funky Barrage',
+  team_up: 'Kong Team-Up',
+  takamaru: 'Sheikah Knives',
+  midna: 'Twilight Pull',
+  skullKid: 'Mischief Flip',
+  sukapon: 'Stun Blade',
+  metroid: 'Energy Drain',
+  motherBrain: 'Brain Beam',
+  starfy: 'Belly Spikes',
+  lyn: 'Lightning Slash',
+  tiki: 'Divine Dragon',
+  blackKnight: 'Blessed Armor',
+  dillon: 'Iron Wall',
+  sdef_down: 'Dark Magic',
+  stat_up_turn: 'Ancient Power',
+  rest: 'Rest',
+  sable: 'Curse',
+  aura_sdef: 'Light Screen',
+  heal_start: 'Wish',
+  moon: 'Aeroblast',
+  fliesHand: 'Spear Jab',
+  devil: 'Dimension Rift',
+  knuckleJoe: 'Vulcan Jab',
+  krystal: 'Ice Staff',
+  andross: 'Polygon Storm',
+  rathalos: 'PK Fire',
+  jeff: 'Bottle Rocket',
+  colorTV: 'Saturn Bonk',
+  shadow: 'Chaos Control',
+  cd_reduce: 'Tail Spin',
+  knuckles: 'Burrow',
+  zero: 'Z-Saber',
+  wily: 'Charged Shot',
+  guile: 'Sonic Guard',
+  klaptrap: 'Spinning Bird Kick',
+  riki: 'Heropon Heal',
+  akira: 'Monado Edge',
+  shovelKnight: 'Treasure Find',
+  snagret: 'Snagret Peck',
+  phosphora: 'Lightning Bolt',
+  team_heal_start: "Nature's Blessing",
+  rodin: 'Infernal Forge',
+  springMan: 'Spring Punch',
+  squid: 'Splat Finish',
+  grayFox: 'Cyborg Reflect',
+  ashley: 'Dark Spell',
+  vince: 'Collect Interest',
+  kappn: 'Bus Ride',
+  goroh: 'Samurai Slash',
+  ghosts: 'Ghost Swarm',
+  alucard: 'Soul Steal',
+  stomp: 'Ice Stomp',
+  feed: 'Fresh Meal',
+  charge: 'Gyro Charge',
+  full_hp: 'Balance Stance',
+  coach: 'Pep Talk',
+  volley: 'Quick Draw',
+  team_heal_skill: 'Mumbo Magic',
+  curse: 'Witch Hex',
+  counter_throw: 'Deadly Rave',
+  bomberman: 'Creeper Blast',
+  vs_broken: 'Demon Fist',
+  dark_firaga: 'Dark Firaga',
+  cd_team: 'Phantom Thief',
+  limit: 'Limit Break',
+  burn_hits: 'Hellfire',
+  bulk: 'Slime Bulk',
+  disguise: 'Disguise',
+  ghirahim: 'Demon Blade',
+  chef: 'Cook-Off',
+  nightmare: 'Darkness',
+  vampire: 'Vampire Rise',
+  cleanse: 'Aircheck',
+  soul: 'Underworld Soul',
+};
+for (const a of Object.values(assists)) a.skillName = SKILL_NAMES[a.effect] || a.name;
 const TYPE_BONUS = 1.5; // a Spirit whose type matches its fighter gives +50% of its stat boost
 
 const statuses = {};

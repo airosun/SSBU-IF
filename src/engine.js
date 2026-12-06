@@ -17,22 +17,33 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
 const shuffle = (arr) => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 // ---------- setup ----------
-function makeUnit(st, fid, aid, side, scale = 1) {
-  const form = fighters[fid].startForm || null;
+// max HP and base stats for a fighter (in a given form) with a Spirit
+function calcStats(fid, form, aid, scale) {
   const f = formOf(fid, form);
   const a = assists[aid] || null;
   const tb = a && a.type === f.type ? TYPE_BONUS : 1;
   const add = (k) => (a ? Math.round(a[k] * tb) : 0);
   const sb = a && a.series === f.series;
   const bulk = a && a.effect === 'bulk' ? (sb ? 1.25 : 1.15) : 1;
-  const maxHp = Math.round((f.hp + add('hp')) * HP_SCALE * scale * bulk);
   return {
-    uid: 'u' + (++st.uidSeq), fid, form, scale, aid: a ? aid : null, fx: a ? a.effect : null, side,
-    maxHp, hp: maxHp,
+    maxHp: Math.round((f.hp + add('hp')) * HP_SCALE * scale * bulk),
     base: {
       patk: (f.patk + add('patk')) * scale, pdef: (f.pdef + add('pdef')) * scale,
       satk: (f.satk + add('satk')) * scale, sdef: (f.sdef + add('sdef')) * scale,
     },
+  };
+}
+function makeUnit(st, fid, aid, side, scale = 1, startForm = null) {
+  const fd = fighters[fid];
+  const form = fd.forms ? (fd.forms[startForm] ? startForm : fd.startForm) : null;
+  const f = formOf(fid, form);
+  const a = assists[aid] || null;
+  const sb = a && a.series === f.series;
+  const { maxHp, base } = calcStats(fid, form, aid, scale);
+  return {
+    uid: 'u' + (++st.uidSeq), fid, form, scale, aid: a ? aid : null, fx: a ? a.effect : null, side,
+    maxHp, hp: maxHp,
+    base,
     cd: a && a.effect === 'cd_reduce' && sb ? 0 : f.skill.startCd, fsCd: 0, gauge: 0,
     statuses: {}, mods: [], breakCount: f.break, ko: false,
     guards: [], next: {}, timed: {},
@@ -44,7 +55,7 @@ function makeUnit(st, fid, aid, side, scale = 1) {
 function makeSide(st, name, team, side, opts = {}) {
   const units = {}, order = [];
   for (const t of team) {
-    const u = makeUnit(st, t.fid, t.aid, side, opts.scale || 1);
+    const u = makeUnit(st, t.fid, t.aid, side, opts.scale || 1, t.form);
     units[u.uid] = u; order.push(u.uid);
   }
   const slots = [null, null, null, null, null];
@@ -59,6 +70,7 @@ function validateTeam(team) {
   for (const t of team) {
     if (!fighters[t.fid]) return 'Unknown fighter.';
     if (seenF.has(t.fid)) return 'Each fighter can only be picked once.';
+    if (t.form && !(fighters[t.fid].forms && fighters[t.fid].forms[t.form])) return 'Unknown starting form.';
     seenF.add(t.fid);
     if (t.aid) {
       if (!assists[t.aid]) return 'Unknown Spirit.';
@@ -78,8 +90,9 @@ function randomTeam(n, excludeF = []) {
 function newGame({ mode, names, teams, placements, difficulty }) {
   const st = {
     mode, turn: 1, active: 0, phase: 'plan', winner: null, uidSeq: 0,
-    sides: [], log: [], timeline: [], cur: null, wave: 0, waves: mode === 'pve' ? 3 : 0, difficulty: difficulty || 'normal',
+    sides: [], log: [], timeline: [], cur: null, stats: {}, wave: 0, waves: mode === 'pve' ? 3 : 0, difficulty: difficulty || 'normal',
   };
+  CUR = st;
   st.sides.push(makeSide(st, names[0], teams[0], 0, { placement: placements && placements[0] }));
   if (mode === 'pve') {
     st.sides.push(makeSide(st, 'Wave 1', [], 1, { isCpu: true }));
@@ -97,6 +110,8 @@ function newGame({ mode, names, teams, placements, difficulty }) {
     battleStartAssists(st, 0); battleStartAssists(st, 1);
   }
   startTurn(st);
+  if (st.cur) endStep(st);
+  CUR = null; delete st.spPending;
   return st;
 }
 
@@ -148,7 +163,7 @@ function snapshot(st) {
   return {
     turn: st.turn, active: st.active, wave: st.wave,
     sides: st.sides.map((s) => ({
-      name: s.name, slots: s.slots.slice(), bench: s.bench.slice(), stacks: clone(s.stacks || {}), meter: s.meter, swapCd: s.swapCd,
+      name: s.name, slots: s.slots.slice(), bench: s.bench.slice(), stacks: clone(s.stacks || {}), meter: s.meter, swapCd: s.swapCd, actions: clone(s.actions || {}),
       units: Object.fromEntries(Object.values(s.units).map((u) => [u.uid, {
         uid: u.uid, fid: u.fid, form: u.form, aid: u.aid, side: u.side, hp: u.hp, maxHp: u.maxHp, ko: u.ko, statuses: { ...u.statuses },
         breakCount: u.breakCount, cd: u.cd, fsCd: u.fsCd, gauge: u.gauge, timed: clone(u.timed), guards: u.guards.slice(), c4: !!u.c4,
@@ -159,10 +174,18 @@ function snapshot(st) {
 }
 // kind: move | attack | skill | final | combo | effect | assist | turn | wave | info
 function step(st, kind, actor, label, extra = {}) {
+  const pend = st.spPending; st.spPending = []; // a Spirit named in this step's label belongs to this step
   if (st.cur) endStep(st);
+  st.spPending = pend;
   st.cur = { kind, actor: actor ? actor.uid : null, side: actor ? actor.side : null, label: label || '', events: [], logs: [], ...extra };
 }
+function flushSpirits(st) {
+  const p = st.spPending; if (!p || !p.length) return;
+  st.spPending = [];
+  for (const u of p) spiritEv(st, u);
+}
 function endStep(st) {
+  if (st.cur) flushSpirits(st);
   const c = st.cur; if (!c) return;
   st.cur = null;
   if (!c.events.length && !c.logs.length && !['move', 'turn', 'final'].includes(c.kind)) return;
@@ -173,6 +196,7 @@ function log(st, msg) {
   st.log.push(msg); if (st.log.length > 300) st.log.shift();
   if (!st.cur) step(st, 'info', null, '');
   st.cur.logs.push(msg);
+  flushSpirits(st);
 }
 function ev(st, e) {
   if (!st.cur) step(st, 'info', null, '');
@@ -184,7 +208,17 @@ const F = (u) => formOf(u.fid, u.form);
 const A = (u) => (u.aid ? assists[u.aid] : null);
 const bonus = (u) => { const a = A(u); return !!a && a.series === F(u).series; };
 const hasAssist = (u, id) => u.fx === id;
-const SN = (u) => (u && u.aid ? assists[u.aid].name : 'Spirit');
+let CUR = null; // state being resolved, so Spirit activations can be announced
+function SN(u) {
+  if (!u || !u.aid) return 'Spirit';
+  if (CUR) (CUR.spPending = CUR.spPending || []).push(u); // announced with the next log line of the current step
+  return assists[u.aid].name;
+}
+function spiritEv(st, u) {
+  if (!st.cur) step(st, 'info', null, '');
+  if (!st.cur.events.some((e) => e.t === 'spirit' && e.uid === u.uid)) st.cur.events.push({ t: 'spirit', uid: u.uid, aid: u.aid });
+  return true;
+}
 const unitBy = (st, uid) => { for (const s of st.sides) if (s.units[uid]) return s.units[uid]; return null; };
 // Team Combo stacks: side.stacks[leaderUid] = [partnerUid, ...]. Partners have no lane of their own.
 const leaderOf = (st, u) => { const s = st.sides[u.side]; for (const [b, ps] of Object.entries(s.stacks || {})) if (ps.includes(u.uid)) return s.units[b]; return null; };
@@ -207,10 +241,15 @@ const allAlive = (st, side) => Object.values(st.sides[side].units).filter((u) =>
 const has = (u, s) => (u.statuses[s] || 0) > 0;
 const name = (u) => F(u).name;
 const addMeter = (st, side, n) => { if (st.mode === 'pve' && side === 1) return; st.sides[side].meter = Math.min(METER.max, st.sides[side].meter + n); };
+function stats(st, u) {
+  st.stats = st.stats || {};
+  return st.stats[u.uid] || (st.stats[u.uid] = { fid: u.fid, aid: u.aid, side: u.side, wave: st.wave || 0, dealt: 0, taken: 0, healed: 0, kos: 0, skills: 0, fs: 0 });
+}
 const healUnit = (st, u, amt) => {
   if (u.ko) return 0;
   const h = Math.min(u.maxHp - u.hp, Math.round(amt));
   u.hp += h;
+  if (h > 0) stats(st, u).healed += h;
   if (h > 0) ev(st, { t: 'heal', uid: u.uid, n: h });
   return h;
 };
@@ -331,15 +370,15 @@ function hit(st, att, tgt, o) {
   if (special && tgt.timed.leaf > 0) m *= 0.75;
   if (tgt.timed.wall > 0) m *= tgt.wallCut || 0.7;
   if (tgt.guards.includes('shell')) m *= 0.4;
-  if (hasAssist(tgt, 'full_hp') && tgt.hp >= tgt.maxHp) m *= bonus(tgt) ? 0.6 : 0.7;
+  if (hasAssist(tgt, 'full_hp') && tgt.hp >= tgt.maxHp && spiritEv(st, tgt)) m *= bonus(tgt) ? 0.6 : 0.7;
   if (special && onField(st, tgt)) { const ls = neighbors(st, tgt).filter((x) => hasAssist(x, 'aura_sdef')); if (ls.length) m *= ls.some(bonus) ? 0.7 : 0.8; }
-  if (o.attack && hasAssist(att, 'vs_broken') && has(tgt, 'broken')) m *= bonus(att) ? 1.5 : 1.3;
+  if (o.attack && hasAssist(att, 'vs_broken') && has(tgt, 'broken') && spiritEv(st, att)) m *= bonus(att) ? 1.5 : 1.3;
   if (o.attack && onField(st, att)) {
     const lane = slotUnits(st, att.side, colOf(st, att));
     if (lane.length > 1) { const tu = lane.filter((x) => hasAssist(x, 'team_up')); if (tu.length) m *= tu.some(bonus) ? 1.3 : 1.2; }
   }
-  if (hasAssist(tgt, 'dillon') && o.attack && tgt.dillonTurn !== st.turn) { tgt.dillonTurn = st.turn; m *= bonus(tgt) ? 0.5 : 0.6; }
-  if (o.attack && hasAssist(att, 'goroh') && tgt.hp < tgt.maxHp * 0.5) m *= bonus(att) ? 1.4 : 1.25;
+  if (hasAssist(tgt, 'dillon') && o.attack && tgt.dillonTurn !== st.turn) { tgt.dillonTurn = st.turn; spiritEv(st, tgt); m *= bonus(tgt) ? 0.5 : 0.6; }
+  if (o.attack && hasAssist(att, 'goroh') && tgt.hp < tgt.maxHp * 0.5 && spiritEv(st, att)) m *= bonus(att) ? 1.4 : 1.25;
   if (o.attack && hasAssist(att, 'knuckles') && bonus(att)) m *= 1.1;
   const tArt = tgt.timed.art, aArt = att.timed.art;
   if (tArt) m *= tArt.name === 'Buster' ? 1.2 : tArt.name === 'Shield' ? 0.714 : 1;
@@ -359,6 +398,9 @@ function hit(st, att, tgt, o) {
   const dmg = Math.max(1, Math.round(o.power * (A_ / D) * m));
   const before = tgt.hp;
   tgt.hp = Math.max(0, tgt.hp - dmg);
+  const real = Math.min(dmg, before);
+  stats(st, tgt).taken += real;
+  if (att.side !== tgt.side) { stats(st, att).dealt += real; st.lastHit = st.lastHit || {}; st.lastHit[tgt.uid] = att.uid; }
   if (has(tgt, 'sleep')) delete tgt.statuses.sleep;
   const e = { t: 'dmg', uid: tgt.uid, n: dmg, crit, adv: tm > 1, weak: false, from: att.uid };
   ev(st, e);
@@ -386,18 +428,18 @@ function hit(st, att, tgt, o) {
   } else if (o.statuses) for (const [s, n] of o.statuses) addStatus(st, tgt, s, n);
   if (!tgt.ko && dmg > 0) {
     if (tgt.guards.includes('revenge')) { tgt.next.mult = Math.min(2, (tgt.next.mult || 1) + 0.25); ev(st, { t: 'status', uid: tgt.uid, s: 'revenge' }); }
-    if (hasAssist(tgt, 'charge') && special) tgt.mods.push({ stat: 'satk', mult: bonus(tgt) ? 1.3 : 1.2, turns: 2 });
+    if (hasAssist(tgt, 'charge') && special && spiritEv(st, tgt)) tgt.mods.push({ stat: 'satk', mult: bonus(tgt) ? 1.3 : 1.2, turns: 2 });
     if (hasAssist(tgt, 'limit') && o.attack) { tgt.limitHits = (tgt.limitHits || 0) + 1; if (tgt.limitHits >= 3) { tgt.limitHits = 0; tgt.next.mult = Math.max(tgt.next.mult || 1, bonus(tgt) ? 1.9 : 1.6); log(st, `${SN(tgt)}: ${name(tgt)}'s Limit is full!`); ev(st, { t: 'status', uid: tgt.uid, s: 'limit' }); } }
     if (hasAssist(tgt, 'rest') && !tgt.restUsed && tgt.hp < tgt.maxHp * 0.3) { tgt.restUsed = true; log(st, `${SN(tgt)}: ${name(tgt)} uses Rest!`); healUnit(st, tgt, tgt.maxHp * (bonus(tgt) ? 0.45 : 0.3)); addStatus(st, tgt, 'sleep', 1); }
     if (hasAssist(tgt, 'coach') && !tgt.coachUsed && tgt.hp < tgt.maxHp * 0.5) { tgt.coachUsed = true; log(st, `${SN(tgt)} shouts encouragement to ${name(tgt)}!`); healUnit(st, tgt, tgt.maxHp * (bonus(tgt) ? 0.3 : 0.2)); tgt.mods.push({ stat: 'patk', mult: 1.2, turns: 3 }); }
   }
   if (o.attack && !att.ko && dmg > 0) {
-    if (hasAssist(tgt, 'spook')) att.mods.push({ stat: 'patk', mult: bonus(tgt) ? 0.8 : 0.9, turns: 2 });
+    if (hasAssist(tgt, 'spook') && spiritEv(st, tgt)) att.mods.push({ stat: 'patk', mult: bonus(tgt) ? 0.8 : 0.9, turns: 2 });
     if (!special && hasAssist(tgt, 'counter_throw') && !tgt.ko && tgt.throwTurn !== st.turn) { tgt.throwTurn = st.turn; const back = Math.round(dmg * (bonus(tgt) ? 1 : 0.5)); att.hp -= back; ev(st, { t: 'dmg', uid: att.uid, n: back }); log(st, `${SN(tgt)} throws ${name(att)} back for ${back}!`); if (att.hp <= 0) koUnit(st, att); }
-    if (hasAssist(att, 'sdef_down') && !tgt.ko) tgt.mods.push({ stat: 'sdef', mult: bonus(att) ? 0.75 : 0.85, turns: 2 });
+    if (hasAssist(att, 'sdef_down') && !tgt.ko && spiritEv(st, att)) tgt.mods.push({ stat: 'sdef', mult: bonus(att) ? 0.75 : 0.85, turns: 2 });
   }
   if (o.attack && !att.ko) {
-    if (hasAssist(att, 'alucard')) healUnit(st, att, dmg * (bonus(att) ? 0.3 : 0.2));
+    if (hasAssist(att, 'alucard') && spiritEv(st, att)) healUnit(st, att, dmg * (bonus(att) ? 0.3 : 0.2));
     if (!tgt.ko && hasAssist(tgt, 'sable') && rnd() < (bonus(tgt) ? 0.45 : 0.3)) { log(st, `${SN(tgt)} curses ${name(att)} — Poisoned!`); addStatus(st, att, 'poison', 3); }
     if (!tgt.ko && hasAssist(tgt, 'starfy')) { log(st, `${SN(tgt)} strikes back at ${name(att)}!`); hit(st, tgt, att, { power: bonus(tgt) ? 38 : 25, dmg: 'Phys', noGuard: true, src: F(tgt).type }); }
     if (!tgt.ko && !special && hasAssist(tgt, 'grayFox') && bonus(tgt) && tgt.grayCutTurn !== st.turn) { tgt.grayCutTurn = st.turn; log(st, `${SN(tgt)} strikes back at ${name(att)}!`); hit(st, tgt, att, { power: 40, dmg: 'Phys', noGuard: true, src: F(tgt).type }); }
@@ -422,6 +464,9 @@ function breakUnit(st, att, tgt) {
 function koUnit(st, u) {
   if (u.ko) return;
   const col = colOf(st, u);
+  if (col >= 0) st.lastKoCol = st.lastKoCol || {}, st.lastKoCol[u.side] = col;
+  const by = st.lastHit && st.lastHit[u.uid] && unitBy(st, st.lastHit[u.uid]);
+  if (by && by.side !== u.side) stats(st, by).kos++;
   u.ko = true; u.hp = 0;
   log(st, `${name(u)} is KO'd!`);
   ev(st, { t: 'ko', uid: u.uid });
@@ -430,7 +475,7 @@ function koUnit(st, u) {
   }
   if (hasAssist(u, 'bomberman') && col >= 0 && !u.bombed) {
     u.bombed = true;
-    log(st, 'Bomberman\'s bomb goes off!');
+    log(st, `${SN(u)} explodes!`);
     const foes = [...slotUnits(st, 1 - u.side, col - 1), ...slotUnits(st, 1 - u.side, col), ...slotUnits(st, 1 - u.side, col + 1)];
     foes.forEach((t) => hit(st, u, t, { power: bonus(u) ? 180 : 120, dmg: 'Special', noGuard: true, src: F(u).type }));
   }
@@ -468,35 +513,35 @@ function performAttack(st, a, base, pat, o = {}) {
   let akiraUsed = !hasAssist(a, 'akira') || !firstThisTurn;
   for (const { t, dir, arrow } of targets) {
     let hits = o.double ? [0.6, 0.6] : [1];
-    if (hasAssist(a, 'knuckleJoe')) { const j = bonus(a) ? 0.45 : 0.4; hits = hits.flatMap((h) => [h * j, h * j, h * j]); }
+    if (hasAssist(a, 'knuckleJoe') && spiritEv(st, a)) { const j = bonus(a) ? 0.45 : 0.4; hits = hits.flatMap((h) => [h * j, h * j, h * j]); }
     for (const hm of hits) {
       if (t.ko || a.ko) continue;
       const statuses = (o.statuses || []).slice();
-      if (hasAssist(a, 'ghirahim')) statuses.push(['bleed', bonus(a) ? 4 : 3]);
-      if (hasAssist(a, 'burn_hits')) statuses.push(['burn', bonus(a) ? 3 : 2]);
-      if (hasAssist(a, 'wily') && rnd() < (bonus(a) ? 0.5 : 0.3)) statuses.push(pick([['burn', 2], ['freeze', 1], ['zap', 1]]));
+      if (hasAssist(a, 'ghirahim') && spiritEv(st, a)) statuses.push(['bleed', bonus(a) ? 4 : 3]);
+      if (hasAssist(a, 'burn_hits') && spiritEv(st, a)) statuses.push(['burn', bonus(a) ? 3 : 2]);
+      if (hasAssist(a, 'wily') && rnd() < (bonus(a) ? 0.5 : 0.3) && spiritEv(st, a)) statuses.push(pick([['burn', 2], ['freeze', 1], ['zap', 1]]));
       let dmgType = o.dmg || (isP ? F(base).dmg : F(a).dmg);
       let atkStat = null;
       if (a.timed.arm && a.timed.arm.name === 'Ramram' && !o.dmg) { dmgType = 'Special'; atkStat = 'patk'; }
-      if (dmgType === 'Special' && hasAssist(a, 'phosphora')) statuses.push(['zap', 1]);
+      if (dmgType === 'Special' && hasAssist(a, 'phosphora') && spiritEv(st, a)) statuses.push(['zap', 1]);
       if (a.timed.levin > 0) statuses.push(['zap', 1]);
       const pk = o.pikmin;
       if (pk === 'Red') statuses.push(['burn', 2]);
       if (pk === 'Yellow') statuses.push(['zap', 1]);
       if (pk === 'White') statuses.push(['poison', 3]);
       let breakExtra = (o.breakExtra || 0) + (pk === 'Purple' ? 1 : 0) + (a.timed.art && a.timed.art.name === 'Smash' ? 1 : 0) + (a.timed.arm && a.timed.arm.name === 'Dragon' ? 1 : 0);
-      if (hasAssist(a, 'klaptrap') && !o.klapDone) { breakExtra += 1; o.klapDone = true; if (bonus(a)) t.mods.push({ stat: 'pdef', mult: 0.9, turns: 2 }); }
+      if (hasAssist(a, 'klaptrap') && !o.klapDone && spiritEv(st, a)) { breakExtra += 1; o.klapDone = true; if (bonus(a)) t.mods.push({ stat: 'pdef', mult: 0.9, turns: 2 }); }
       let mult = hm * (o.mult || 1) * (nx.mult || 1);
       if (o.vsBroken && has(t, 'broken')) mult *= o.vsBroken;
       if (o.vsType && F(t).type === o.vsType.type) mult *= o.vsType.mult;
-      if (!akiraUsed) { mult *= bonus(a) ? 1.35 : 1.2; akiraUsed = true; }
-      if (hasAssist(a, 'springMan') && firstThisTurn && arrow === 'F') mult *= bonus(a) ? 1.45 : 1.3;
-      if (hasAssist(a, 'sukapon') && rnd() < (bonus(a) ? 0.35 : 0.25)) statuses.push(['stun', 1]);
+      if (!akiraUsed) { mult *= bonus(a) ? 1.35 : 1.2; akiraUsed = true; spiritEv(st, a); }
+      if (hasAssist(a, 'springMan') && firstThisTurn && arrow === 'F' && spiritEv(st, a)) mult *= bonus(a) ? 1.45 : 1.3;
+      if (hasAssist(a, 'sukapon') && rnd() < (bonus(a) ? 0.35 : 0.25) && spiritEv(st, a)) statuses.push(['stun', 1]);
       let crit = !!nx.crit || !!o.crit;
-      if (hasAssist(a, 'lyn') && !a.lynUsed) { crit = true; a.lynUsed = true; }
+      if (hasAssist(a, 'lyn') && !a.lynUsed && spiritEv(st, a)) { crit = true; a.lynUsed = true; }
       const power = o.power || (isP ? POW.partner : POW.attack);
       const d = hit(st, a, t, { power, dmg: dmgType, atkStat, dir: pat.all ? null : dir, src: F(base).type, attack: true, mult, crit, breakExtra, anyDir: !!o.anyDir || !!nx.anyDir, statuses, noDisadv: !!o.noDisadv, noGuard: hasAssist(a, 'knuckles') });
-      if (d > 0 && hasAssist(a, 'waluigi') && !t.ko) t.mods.push({ stat: 'pdef', mult: bonus(a) ? 0.8 : 0.9, turns: 2 });
+      if (d > 0 && hasAssist(a, 'waluigi') && !t.ko && spiritEv(st, a)) t.mods.push({ stat: 'pdef', mult: bonus(a) ? 0.8 : 0.9, turns: 2 });
       if (isP) addMeter(st, a.side, METER.combo);
       if (o.aether && d > 0) healUnit(st, a, d * (o.aetherPct || 0.3));
       if (arrow === 'F' && hasAssist(a, 'hammerBro') && d > 0) {
@@ -604,7 +649,6 @@ const SKILL_FN = {
   },
   simon: (st, u, c, pat) => performAttack(st, u, u, pat, { statuses: [['burn', 2]], vsType: { type: 'Dark', mult: 1.5 } }),
   ken: (st, u, c, pat) => performAttack(st, u, u, pat, { crit: true, statuses: [['burn', 2]] }),
-  pyra: (st, u, c, pat) => (c === 'Mythra' ? performAttack(st, u, u, pat, { double: true }) : performAttack(st, u, u, pat, { mult: 1.4, statuses: [['burn', 2]] })),
   cloud: (st, u) => { u.next.mult = 2; u.next.anyDir = true; log(st, 'Cloud\'s Limit gauge is full.'); },
   hero: (st, u, c, pat) => {
     if (c === 'Heal') { healUnit(st, u, u.maxHp * 0.25); performAttack(st, u, u, pat); }
@@ -644,28 +688,22 @@ const SKILL_FN = {
     else if (c === 'Blizzaga') performAttack(st, u, u, pat, { afterHit: (t) => { if (t === enemyAcross(st, u)) addStatus(st, t, 'freeze', 1); } });
     else performAttack(st, u, u, pat, { statuses: [['burn', 2]] });
   },
-  pt: (st, u, c) => {
-    const forms = fighters.pt.forms;
-    const to = forms[c] ? c : u.form;
-    if (to !== u.form) {
-      const ratio = u.hp / u.maxHp;
-      u.form = to;
-      const f = F(u), a = A(u);
-      const tb = a && a.type === f.type ? TYPE_BONUS : 1;
-      const add = (k) => (a ? Math.round(a[k] * tb) : 0);
-      const sc = u.scale || 1;
-      u.maxHp = Math.round((f.hp + add('hp')) * HP_SCALE * sc * (a && a.effect === 'bulk' ? (a.series === f.series ? 1.25 : 1.15) : 1));
-      u.hp = Math.max(1, Math.round(u.maxHp * ratio));
-      u.base = { patk: (f.patk + add('patk')) * sc, pdef: (f.pdef + add('pdef')) * sc, satk: (f.satk + add('satk')) * sc, sdef: (f.sdef + add('sdef')) * sc };
-      u.breakCount = Math.min(u.breakCount, f.break);
-      log(st, `Pokémon Trainer sends out ${to}!`);
-      ev(st, { t: 'status', uid: u.uid, s: to });
-    } else log(st, `${to} stays in.`);
+  pt: (st, u) => {
+    const order = fighters.pt.formOrder;
+    const to = order[(order.indexOf(u.form) + 1) % order.length];
+    swapForm(st, u, to, `Pokémon Trainer swaps in ${to}!`);
     performAttack(st, u, u, unitPattern(st, u, { type: 'attack' }));
+  },
+  pyra: (st, u) => {
+    const to = u.form === 'Pyra' ? 'Mythra' : 'Pyra';
+    swapForm(st, u, to, `Blade Swap! ${to} takes over.`);
+    const pat = unitPattern(st, u, { type: 'attack' });
+    if (to === 'Mythra') performAttack(st, u, u, pat, { double: true });
+    else performAttack(st, u, u, pat, { mult: 1.4, statuses: [['burn', 2]] });
   },
   kirby: (st, u, c) => {
     const t = enemyAcross(st, u);
-    if (t && t.fid === 'pt') { log(st, 'Kirby can\'t copy a Pokémon swap.'); return; }
+    if (t && (t.fid === 'pt' || t.fid === 'pyra')) { log(st, `Kirby can't copy ${t.fid === 'pt' ? 'a Pokémon swap' : 'a Blade Swap'}.`); return; }
     if (!t || t.fid === 'kirby') { log(st, 'Kirby inhales… nothing to copy.'); return; }
     const sk = F(t).skill;
     log(st, `Kirby copies ${sk.name}!`);
@@ -673,6 +711,21 @@ const SKILL_FN = {
     SKILL_FN[t.fid](st, u, sk.choices ? (sk.choices.includes(c) ? c : pick(sk.choices)) : null, pat);
   },
 };
+
+// switch a multi-form fighter (Pokémon Trainer, Pyra/Mythra), keeping its HP %
+function swapForm(st, u, to, msg) {
+  if (!to || to === u.form) return;
+  const ratio = u.hp / u.maxHp;
+  const grow = u.maxHp / calcStats(u.fid, u.form, u.aid, u.scale || 1).maxHp; // keep max-HP growth (e.g. Dracula)
+  u.form = to;
+  const { maxHp, base } = calcStats(u.fid, to, u.aid, u.scale || 1);
+  u.maxHp = Math.round(maxHp * grow);
+  u.hp = Math.max(1, Math.round(u.maxHp * ratio));
+  u.base = base;
+  u.breakCount = Math.min(u.breakCount, F(u).break);
+  log(st, msg);
+  ev(st, { t: 'form', uid: u.uid, form: to });
+}
 
 function skillTriggersAssist(st, u) {
   if (u.assistUsed || !u.fx || u.ko) return;
@@ -796,7 +849,11 @@ function finalSmash(st, u) {
     case 'cloud': fronts.forEach((t) => hit(st, u, t, P(270, 'Phys'))); break;
     case 'sheik': lane3.forEach((t) => hit(st, u, t, P(POW.lane3, 'Phys'))); break;
     case 'tlink': case 'pit': fronts.forEach((t) => hit(st, u, t, P(POW.huge, 'Phys'))); break;
-    case 'zss': case 'dsamus': case 'simon': case 'pyra': lane3.forEach((t) => hit(st, u, t, P(POW.lane3, 'Special'))); break;
+    case 'zss': case 'dsamus': case 'simon': lane3.forEach((t) => hit(st, u, t, P(POW.lane3, 'Special'))); break;
+    case 'pyra':
+      if (u.form === 'Mythra') foes.forEach((t) => hit(st, u, t, P(POW.all, 'Special')));
+      else fronts.forEach((t) => hit(st, u, t, P(POW.huge, 'Phys', { statuses: [['burn', 2]] })));
+      break;
     case 'greninja': fronts.forEach((t) => hit(st, u, t, P(POW.huge, 'Special'))); break;
     case 'mewtwo': foes.forEach((t) => hit(st, u, t, P(POW.all, 'Special', { halfDef: true }))); break;
     case 'roy': case 'lucina': fronts.forEach((t) => hit(st, u, t, P(240, 'Phys', { crit: true }))); break;
@@ -914,8 +971,8 @@ function startTurnAssists(st, sideIdx) {
       case 'starman': { const t = enemyAcross(st, u); if (t) run(SN(u), () => { log(st, `${SN(u)} fires at ${name(t)}!`); hit(st, u, t, { power: 50, dmg: 'Special', src: F(u).type, statuses: b ? [['zap', 1]] : null }); }); break; }
       case 'vince': { const f = foes(); if (f.length) { const t = f.reduce((a2, b2) => (b2.hp > a2.hp ? b2 : a2)); run(SN(u), () => { st.cur.targets = [t.uid]; const d = Math.round(t.maxHp * (b ? 0.08 : 0.05)); t.hp -= d; ev(st, { t: 'dmg', uid: t.uid, n: d }); log(st, `${SN(u)} takes ${d} HP from ${name(t)}.`); if (t.hp <= 0) koUnit(st, t); }); } break; }
       case 'heal_start': if (u.hp < u.maxHp) run(SN(u), () => { healUnit(st, u, u.maxHp * (b ? 0.12 : 0.08)); log(st, `${SN(u)} heals ${name(u)}.`); }); break;
-      case 'stat_up_turn': { const cap = b ? 5 : 5; u.mewStacks = Math.min(cap, (u.mewStacks || 0) + 1); if (u.mewStacks <= cap && n > 1) { u.mods = u.mods.filter((m) => !m.mew); const g = 1 + u.mewStacks * (b ? 0.08 : 0.05); u.mods.push({ stat: 'patk', mult: g, turns: 999, mew: true }, { stat: 'satk', mult: g, turns: 999, mew: true }); } break; }
-      case 'meter_gain': if (!(st.mode === 'pve' && side.isCpu)) { side.meter = Math.min(METER.max, side.meter + (b ? 8 : 5)); } break;
+      case 'stat_up_turn': { spiritEv(st, u); const cap = b ? 5 : 5; u.mewStacks = Math.min(cap, (u.mewStacks || 0) + 1); if (u.mewStacks <= cap && n > 1) { u.mods = u.mods.filter((m) => !m.mew); const g = 1 + u.mewStacks * (b ? 0.08 : 0.05); u.mods.push({ stat: 'patk', mult: g, turns: 999, mew: true }, { stat: 'satk', mult: g, turns: 999, mew: true }); } break; }
+      case 'meter_gain': if (!(st.mode === 'pve' && side.isCpu)) { spiritEv(st, u); side.meter = Math.min(METER.max, side.meter + (b ? 8 : 5)); } break;
       case 'team_heal_start': { const hurt = fieldUnits(st, sideIdx).filter((x) => x.hp < x.maxHp); if (hurt.length) run(SN(u), () => { hurt.forEach((x) => healUnit(st, x, x.maxHp * (b ? 0.08 : 0.05))); log(st, `${SN(u)} heals the team.`); }); break; }
       case 'stomp': { const t = enemyAcross(st, u); if (t && rnd() < (b ? 0.45 : 0.3)) run(SN(u), () => { st.cur.targets = [t.uid]; log(st, `${SN(u)} stomps — ${name(t)} is Stunned!`); addStatus(st, t, 'stun', 1); }); break; }
       case 'feed': { const hurt = fieldUnits(st, sideIdx).filter((x) => x.hp < x.maxHp); if (hurt.length) { const t = hurt.reduce((a2, b2) => (b2.hp / b2.maxHp < a2.hp / a2.maxHp ? b2 : a2)); run(SN(u), () => { healUnit(st, t, t.maxHp * (b ? 0.15 : 0.1)); log(st, `${SN(u)} serves ${name(t)} a meal.`); }); } break; }
@@ -928,6 +985,19 @@ function startTurnAssists(st, sideIdx) {
       default: break;
     }
   }
+}
+
+function enterFromBench(st, s, col) {
+  const side = st.sides[s];
+  const nextUid = side.bench.find((b) => !side.units[b].ko);
+  if (!nextUid) return;
+  side.bench = side.bench.filter((b) => b !== nextUid);
+  side.slots[col] = nextUid;
+  if (st.cur) endStep(st);
+  step(st, 'effect', side.units[nextUid], 'Enters from the bench');
+  log(st, `${name(side.units[nextUid])} jumps in from the bench (lane ${col + 1})!`);
+  ev(st, { t: 'enter', uid: nextUid });
+  endStep(st);
 }
 
 function cleanup(st) {
@@ -951,17 +1021,16 @@ function cleanup(st) {
       const uid = side.slots[c];
       if (uid && side.units[uid].ko) {
         side.slots[c] = null;
-        const nextUid = side.bench.find((b) => !side.units[b].ko);
-        if (nextUid) {
-          side.bench = side.bench.filter((b) => b !== nextUid);
-          side.slots[c] = nextUid;
-          if (st.cur) endStep(st);
-          step(st, 'effect', side.units[nextUid], 'Enters from the bench');
-          log(st, `${name(side.units[nextUid])} jumps in from the bench!`);
-          ev(st, { t: 'enter', uid: nextUid });
-          endStep(st);
-        }
+        if (fieldUnits(st, s).length < 3) enterFromBench(st, s, c);
       }
+    }
+    // keep 3 fighters fielded while reserves remain (e.g. a combo partner was KO'd but its leader still holds the lane)
+    while (fieldUnits(st, s).length < 3 && side.bench.some((b) => !side.units[b].ko)) {
+      const start = st.lastKoCol && st.lastKoCol[s] != null ? st.lastKoCol[s] : 0;
+      let col = -1;
+      for (let i = 0; i < COLS; i++) { const c = (start + i) % COLS; if (!side.slots[c]) { col = c; break; } }
+      if (col < 0) break;
+      enterFromBench(st, s, col);
     }
     side.bench = side.bench.filter((b) => !side.units[b].ko);
   }
@@ -1069,6 +1138,7 @@ function validateActions(st, sideIdx, actions) {
 function leaderAct(st, sideIdx, u) {
   const side = st.sides[sideIdx];
   const act = side.actions[u.uid] || { type: 'attack' };
+  delete side.actions[u.uid]; // once it acts, its arrows go back to normal
   const freeFs = st.mode === 'pve' && side.isCpu;
   if (has(u, 'slowed')) {
     step(st, 'info', u, 'Slowed');
@@ -1086,6 +1156,7 @@ function leaderAct(st, sideIdx, u) {
   if (act.type === 'final') {
     step(st, 'final', u, F(u).final.name);
     log(st, `FINAL SMASH! ${name(u)} — ${F(u).final.name}!`);
+    stats(st, u).fs++;
     finalSmash(st, u);
     u.fsCd = FS_COOLDOWN;
     if (freeFs) u.gauge = 0;
@@ -1099,6 +1170,7 @@ function leaderAct(st, sideIdx, u) {
     pat = unitPattern(st, u, act);
     step(st, 'skill', u, sk.name + (act.choice ? ` (${act.choice})` : ''), { skillKind: sk.kind });
     log(st, `${name(u)} uses ${sk.name}${act.choice ? ` (${act.choice})` : ''}!`);
+    stats(st, u).skills++;
     SKILL_FN[u.fid](st, u, act.choice, pat);
     u.cd = sk.cd - (hasAssist(u, 'cd_reduce') ? 1 : 0);
     endStep(st);
@@ -1142,6 +1214,7 @@ function lock(st0, sideIdx, plan) {
   if (st0.active !== sideIdx) return { error: 'It isn\'t your turn.' };
   const st = clone(st0);
   st.timeline = []; st.cur = null;
+  CUR = st;
   const side = st.sides[sideIdx];
   try {
     const { moved, swapped } = applyOps(st, sideIdx, plan && plan.ops);
@@ -1173,9 +1246,11 @@ function lock(st0, sideIdx, plan) {
     }
     if (st.phase === 'plan') endTurn(st);
   } catch (e) {
+    CUR = null;
     return { error: e.message };
   }
   if (st.cur) endStep(st);
+  CUR = null; delete st.spPending;
   return { state: st };
 }
 
