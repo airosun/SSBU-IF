@@ -312,8 +312,8 @@ function renderPanel() {
     const fsOk = u.fsCd === 0 && avail >= 100;
     html += `<div class="seg">
       <button data-act="attack" class="${act.type === 'attack' && mode !== 'combo' ? 'on' : ''}">Attack</button>
-      <button data-act="skill" class="${act.type === 'skill' ? 'on' : ''}" ${u.cd === 0 ? '' : 'disabled'}>${u.cd ? `Skill (CD ${u.cd})` : 'Skill'}</button>
-      <button data-act="final" class="fs ${act.type === 'final' ? 'on' : ''}" ${fsOk ? '' : 'disabled'}>${u.fsCd ? 'FS (cooldown)' : 'Final Smash'}</button>
+      <button data-act="skill" class="${act.type === 'skill' ? 'on' : ''}" ${u.cd === 0 && !leading ? '' : 'disabled'}>${u.cd ? `Skill (CD ${u.cd})` : 'Skill'}</button>
+      <button data-act="final" class="fs ${act.type === 'final' ? 'on' : ''}" ${fsOk && !leading ? '' : 'disabled'}>${u.fsCd ? 'FS (cooldown)' : 'Final Smash'}</button>
       <button data-act="combo" class="${mode === 'combo' ? 'on' : ''}" ${leading ? 'disabled' : ''}>${mode === 'combo' ? 'Tap leader' : 'Combo'}</button>
     </div>
     <div class="row2">
@@ -322,7 +322,7 @@ function renderPanel() {
     </div>`;
     if (act.type === 'skill' && f.skill.choices) html += `<div class="row2" style="grid-template-columns:repeat(${f.skill.choices.length},1fr)">${f.skill.choices.map((c) => `<button data-choice="${c}" class="${act.choice === c ? 'on' : ''}">${c}</button>`).join('')}</div>`;
     const pat = patternFor(u, you);
-    const note = leading ? `Leading a Team Combo with ${leading} partner${leading > 1 ? 's' : ''}.${pat.none ? ' Partners still attack along its normal arrows.' : ''}` : pat.none ? (act.type === 'skill' ? 'Support skill — no attack this turn.' : 'No attack this turn.') : pat.all ? 'Hits every enemy.' : '';
+    const note = leading ? `Leading a Team Combo with ${leading} partner${leading > 1 ? 's' : ''} — normal attacks only until the combo is disbanded.` : pat.none ? (act.type === 'skill' ? 'Support skill — no attack this turn.' : 'No attack this turn.') : pat.all ? 'Hits every enemy.' : '';
     if (note) html += `<p class="note">${note}</p>`;
   }
   html += `<p><b>${esc(f.skill.name)}</b> <span class="muted">${f.skill.kind} · CD ${f.skill.cd}${u.cd ? ` · ready in ${u.cd}` : ' · ready'}</span> — ${esc(f.skill.text)}</p>`;
@@ -392,6 +392,8 @@ function planCombo(uid, baseUid) {
   const me = sideOf(you), u = me.units[uid];
   if (leaderOfUid(you, baseUid)) return toast('Pick the fighter leading that lane.');
   const base = me.units[baseUid], bf = DATA.fighters[base.fid];
+  const blocked = ['stun', 'sleep', 'freeze', 'broken'].find((x) => has(base, x));
+  if (blocked) return toast(`${bf.name} is ${{ stun: 'stunned', sleep: 'asleep', freeze: 'frozen', broken: 'dizzy' }[blocked]} and can't lead a combo.`);
   const cap = bf.arrows.length === 1 ? 2 : bf.arrows.length === 2 ? 1 : 0;
   if (!cap) return toast('3-arrow fighters can only join a combo, not lead one.');
   if ((plan.stacks[uid] || []).length) return toast('A combo leader can\'t join another combo.');
@@ -401,6 +403,7 @@ function planCombo(uid, baseUid) {
   plan.slots[plan.slots.indexOf(uid)] = null;
   plan.stacks[baseUid] = [...cur, uid];
   delete plan.actions[uid];
+  delete plan.actions[baseUid]; // a leader can only normal attack while stacked
   plan.ops.push({ type: 'join', uid, base: baseUid });
   sel = uid;
 }

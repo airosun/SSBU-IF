@@ -691,6 +691,7 @@ function applyOps(st, sideIdx, ops) {
       if (stacked) throw new Error(`${name(u)} is already in a combo.`);
       if (side.stacks[u.uid] && side.stacks[u.uid].length) throw new Error(`${name(u)} is leading a combo and can't join another.`);
       if (!base || base.ko || base === u || side.slots.indexOf(base.uid) < 0) throw new Error('Pick a combo leader on the field.');
+      if (blockedReason(base)) throw new Error(`${name(base)} ${blockedReason(base)} and can't lead a combo.`);
       if (has(u, 'freeze')) throw new Error(`${name(u)} is Frozen and can't move.`);
       const cap = F(base).arrows.length === 1 ? 2 : F(base).arrows.length === 2 ? 1 : 0;
       if (!cap) throw new Error('3-arrow fighters can only join a combo, not lead one.');
@@ -746,6 +747,7 @@ function validateActions(st, sideIdx, actions) {
     if (leaderOf(st, u)) { out[u.uid] = { type: 'combo' }; continue; }
     const a = (actions && actions[u.uid]) || { type: 'attack' };
     const type = ['attack', 'skill', 'final'].includes(a.type) ? a.type : 'attack';
+    if (type !== 'attack' && (side.stacks[u.uid] || []).length) throw new Error(`${name(u)} is leading a combo and can only attack — disband it first.`);
     if (type === 'skill') {
       if (u.cd > 0) throw new Error(`${F(u).skill.name} is on cooldown (${u.cd}).`);
       const ch = F(u).skill.choices;
