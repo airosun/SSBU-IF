@@ -3,7 +3,11 @@
 A Toaru IF (A Certain Magical Index: Imaginary Fest)-style lane battler with the Super Smash Bros. Ultimate cast.
 
 - 5 lanes per side, 3 fighters on the field + up to 3 on the bench
-- Move freely, use cooldown skills, Final Smashes (Smash Meter, up to 300%), Assist Trophies and Team Combos, then attack — lanes fire 1 → 5
+- Plan your turn (moves, bench swap, one action per fighter: Attack / Skill / Final Smash / Team Combo), then Lock in
+- Playback shows all movement first, then each lane 1 → 5 acts one at a time
+- One shared team Smash Meter (max 300%); a Final Smash costs 100% and that fighter can't use another on its next turn
+- Attack skills are that fighter's attack for the turn; Support skills replace the attack
+- Assist Trophies are fully passive and trigger on their own
 - Arrows (↑ front, ↖ ↗ diagonals), weak sides and Shield Break
 - Types: Attack > Grab > Shield > Attack, Light ⇄ Dark
 - PvP rooms (4-letter code) and PvE vs CPU (3 waves; CPU fighters fire their Final Smash when their action gauge fills)

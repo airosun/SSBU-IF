@@ -159,3 +159,71 @@ input, select { background: var(--bg2); border: 1px solid var(--line); border-ra
 .banner { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); font-size: 30px; font-weight: 900; color: var(--accent); text-shadow: 0 0 20px rgba(255, 204, 51, .6), 0 3px 0 #000; pointer-events: none; z-index: 25; animation: pop 1.4s ease-out forwards; white-space: nowrap; }
 @keyframes pop { 0% { transform: translate(-50%, -50%) scale(.6); opacity: 0; } 20% { transform: translate(-50%, -50%) scale(1.1); opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
 @media (max-width: 380px) { .slot { min-height: 138px; } .card .nm { font-size: 9px; } }
+
+/* ---- v0.2: team meter, planning, playback ---- */
+.sideHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 12px; font-size: 12px; color: var(--muted); }
+.tmeter { flex: 1; max-width: 230px; display: flex; align-items: center; gap: 6px; }
+.tmeter .track { flex: 1; height: 10px; background: #0a0c14; border-radius: 6px; position: relative; overflow: hidden; border: 1px solid var(--line); }
+.tmeter .track i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--meter); transition: width .4s; }
+.tmeter .track i.spent { background: repeating-linear-gradient(45deg, #ff7a1c 0 4px, #6b3200 4px 8px); opacity: .8; }
+.tmeter .track::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent calc(33.33% - 1px), #000 calc(33.33% - 1px) 33.33%, transparent 33.33% calc(66.66% - 1px), #000 calc(66.66% - 1px) 66.66%, transparent 66.66%); }
+.tmeter .track.full i:not(.spent) { background: linear-gradient(90deg, #ffb627, #fff2a8, #ffb627); background-size: 200% 100%; animation: shine 1.2s linear infinite; }
+.tmeter b { color: var(--meter); font-size: 12px; min-width: 38px; text-align: right; }
+.field { position: relative; }
+.arrows3 { display: flex; justify-content: center; gap: 3px; }
+.arrows3 span { width: 18px; height: 16px; border-radius: 4px; background: #141828; color: #39405e; font-size: 11px; line-height: 16px; text-align: center; border: 1px solid #222842; }
+.arrows3 span.on { background: #ffcc33; color: #1b1300; border-color: #ffcc33; font-weight: 900; }
+.arrows3.changed span.on { background: #ff7a1c; border-color: #ff7a1c; }
+.arrows3 .all { font-size: 8px; font-weight: 900; color: #ffcc33; align-self: center; margin-left: 1px; }
+.atag { position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); font-size: 9px; font-weight: 800; padding: 1px 6px; border-radius: 99px; background: #2b3150; color: #cfd6ff; white-space: nowrap; z-index: 2; border: 1px solid var(--line); }
+.atag.skill { background: #2f2453; color: #d6c4ff; } .atag.final { background: #ff9f1c; color: #1b1300; border-color: #ff9f1c; } .atag.combo { background: #173a4f; color: #9fe7ff; } .atag.support { background: #1d3a2b; color: #8ff0b8; }
+.panel .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 6px 0; }
+.panel .seg button { padding: 8px 2px; font-size: 12px; }
+.panel .seg button.on { background: var(--accent); color: #1b1300; border-color: var(--accent); font-weight: 800; }
+.panel .seg button.fs.on { background: linear-gradient(180deg, #ffd34d, #ff7a1c); }
+.panel .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
+.panel .row2 button { padding: 8px 4px; font-size: 12px; }
+.panel .row2 button.on { border-color: var(--accent); color: var(--accent); }
+.panel .note { font-size: 12px; color: var(--muted); }
+.logbox { margin: 6px 12px 8px; background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.loghead { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--line); }
+#logList { max-height: 150px; overflow: auto; padding: 4px 10px 8px; font-size: 12px; }
+#logList div { padding: 2px 0; border-bottom: 1px solid #1c2136; }
+#logList div.turn { color: var(--accent); font-weight: 700; border: 0; padding-top: 6px; }
+#logList div.new { animation: logIn .4s; }
+@keyframes logIn { from { background: rgba(255, 204, 51, .18); } }
+.bar.bottom { gap: 8px; }
+.bar.bottom .big { flex: 1; }
+.caption { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(10, 12, 22, .92); border: 1px solid var(--line); border-radius: 99px; padding: 6px 14px; font-weight: 800; font-size: 13px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .2s; z-index: 6; }
+.caption.show { opacity: 1; }
+.caption.enemy { border-color: #5b2440; color: #ffc2d0; } .caption.mine { border-color: #6b5a1a; color: #ffe08a; }
+.card { transition: transform .5s cubic-bezier(.2, .8, .2, 1), box-shadow .2s, opacity .4s; }
+.card.acting { z-index: 4; box-shadow: 0 0 0 2px #fff, 0 0 18px rgba(255, 255, 255, .5); }
+.card.lunge-up { transform: translateY(-16px) scale(1.06); }
+.card.lunge-down { transform: translateY(16px) scale(1.06); }
+.card.hitfx { animation: hitshake .35s; }
+@keyframes hitshake { 20% { transform: translateX(-4px); } 40% { transform: translateX(4px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(2px); } }
+.fx { position: absolute; pointer-events: none; z-index: 7; }
+.fx.slash { width: 70px; height: 70px; border-radius: 50%; border-top: 4px solid #fff; border-right: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 4px solid transparent; filter: drop-shadow(0 0 6px #fff); animation: slash .35s ease-out forwards; }
+@keyframes slash { from { transform: translate(-50%, -50%) rotate(-60deg) scale(.6); opacity: 1; } to { transform: translate(-50%, -50%) rotate(80deg) scale(1.15); opacity: 0; } }
+.fx.shot { width: 14px; height: 14px; border-radius: 50%; background: radial-gradient(circle, #fff, #8bd3ff 60%, transparent 70%); box-shadow: 0 0 12px #8bd3ff; transform: translate(-50%, -50%); }
+.fx.burst { width: 60px; height: 60px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, .9), rgba(255, 204, 51, .6) 40%, transparent 70%); animation: burst .45s ease-out forwards; }
+@keyframes burst { from { transform: translate(-50%, -50%) scale(.3); opacity: 1; } to { transform: translate(-50%, -50%) scale(1.5); opacity: 0; } }
+.fx.ring { width: 80px; height: 80px; border-radius: 50%; border: 3px solid #8ff0b8; animation: burst .6s ease-out forwards; }
+.fsOverlay { position: fixed; inset: 0; z-index: 28; display: none; align-items: center; justify-content: center; pointer-events: none; background: radial-gradient(circle at 50% 50%, rgba(255, 170, 30, .25), rgba(5, 6, 12, .92) 70%); }
+.fsOverlay.open { display: flex; animation: fsIn .25s ease-out; }
+@keyframes fsIn { from { opacity: 0; } }
+.fsOverlay .fsWrap { text-align: center; }
+.fsOverlay .fsPort { width: 200px; height: 200px; margin: 0 auto; border-radius: 50%; overflow: hidden; position: relative; border: 4px solid #ffcc33; box-shadow: 0 0 40px rgba(255, 204, 51, .7); animation: fsPort 1.8s ease-out forwards; background: radial-gradient(circle, #3a2a10, #0d0f1a); }
+.fsOverlay .fsPort img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; }
+.fsOverlay .fsPort span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 56px; font-weight: 900; color: #ffcc33; }
+@keyframes fsPort { 0% { transform: translateX(-120vw) scale(.8); } 25% { transform: translateX(0) scale(1.05); } 80% { transform: scale(1); } 100% { transform: translateX(120vw) scale(.9); } }
+.fsOverlay .fsTitle { margin-top: 14px; font-size: 13px; letter-spacing: 6px; color: #ffcc33; font-weight: 800; }
+.fsOverlay .fsName { font-size: 34px; font-weight: 900; transform: skewX(-8deg); text-shadow: 0 0 20px rgba(255, 204, 51, .6), 0 3px 0 #000; animation: fsName 1.8s ease-out; }
+.fsOverlay .fsWho { color: var(--muted); margin-top: 4px; }
+@keyframes fsName { 0% { letter-spacing: 20px; opacity: 0; } 30% { letter-spacing: 1px; opacity: 1; } }
+.shake { animation: shakeAll .5s; }
+@keyframes shakeAll { 10%, 50%, 90% { transform: translate(-6px, 3px); } 30%, 70% { transform: translate(6px, -3px); } }
+.turnBanner { position: fixed; left: 0; right: 0; top: 42%; text-align: center; z-index: 26; pointer-events: none; font-size: 28px; font-weight: 900; letter-spacing: 2px; padding: 12px 0; background: linear-gradient(90deg, transparent, rgba(10, 12, 22, .95) 20%, rgba(10, 12, 22, .95) 80%, transparent); animation: tb 1s ease-out forwards; }
+.turnBanner.mine { color: var(--accent); } .turnBanner.enemy { color: #ff8fa6; }
+@keyframes tb { 0% { transform: scaleY(0); } 15% { transform: scaleY(1); } 85% { opacity: 1; } 100% { opacity: 0; } }

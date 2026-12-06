@@ -1,30 +1,35 @@
-/* SSBU IF client */
+/* SSBU IF client — planning + timeline playback */
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const socket = io();
+const { pattern, OFF } = window.Patterns;
 
 let DATA = null;
-let room = null, you = 0, state = null, prevState = null;
-let team = []; // [{fid, aid}]
-let focusF = null;
-let sel = null; // selected uid
-let mode = null; // 'move' | 'combo' | 'swap' | 'midna' | 'choice'
-let midnaCols = [];
-let inspect = null; // inspected enemy uid
+let room = null, you = 0;
+let view = null; // what's on screen (updated step by step during playback)
+let queue = [], playing = false, seenKey = '';
+let team = [], focusF = null;
+let sel = null, mode = null, inspect = null; // mode: move | swap | combo | choice
+let plan = null;
+let speed = Number(localStorage.getItem('ssbuif-speed') || 1);
+
+// Animation names per fighter action can be set here later, e.g. ANIMS['marth.skill'] = 'slash'.
+// Built-in types: slash, shot, burst, ring. Defaults: physical → slash, special → shot, support → ring.
+const ANIMS = {};
 
 const token = localStorage.getItem('ssbuif-token') || (() => { const t = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('ssbuif-token', t); return t; })();
 $('#name').value = localStorage.getItem('ssbuif-name') || '';
 
-const ARROW_ICON_ME = { F: '↑', L: '↖', R: '↗' };
-const ARROW_ICON_EN = { F: '↓', L: '↙', R: '↘' };
+const ICON_ME = { L: '↖', F: '↑', R: '↗' };
+const ICON_EN = { L: '↙', F: '↓', R: '↘' };
 const STATUS_SHORT = { burn: 'Burn', poison: 'Psn', bleed: 'Bleed', zap: 'Zap', stun: 'Stun', sleep: 'Zzz', freeze: 'Frz', slowed: 'Slow', inked: 'Ink', broken: 'Dizzy' };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms * speed));
 
 function initials(n) { return n.split(/\s+/).map((w) => w[0]).join('').slice(0, 2); }
 function portrait(f) { return `<div class="portrait"><img src="images/${f.art}.png" alt="" onerror="this.remove()"><span>${initials(f.name)}</span></div>`; }
 function show(id) { document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id)); }
 let toastT;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2400); }
-function banner(text) { const b = document.createElement('div'); b.className = 'banner'; b.textContent = text; document.body.appendChild(b); setTimeout(() => b.remove(), 1500); }
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 const myName = () => { const n = $('#name').value.trim() || 'Player'; localStorage.setItem('ssbuif-name', n); return n; };
 
 fetch('/api/data').then((r) => r.json()).then((d) => {
@@ -41,20 +46,26 @@ $('#btnJoin').onclick = () => { const c = $('#joinCode').value.trim().toUpperCas
 $('#btnPve').onclick = () => socket.emit('create', { name: myName(), token, mode: 'pve', difficulty: $('#difficulty').value });
 $('#btnHow').onclick = () => $('#how').classList.add('open');
 $('#btnHowClose').onclick = () => $('#how').classList.remove('open');
-const leave = () => { socket.emit('leave'); sessionStorage.removeItem('ssbuif-room'); room = null; state = null; show('home'); $('#result').classList.remove('open'); };
+const leave = () => { socket.emit('leave'); sessionStorage.removeItem('ssbuif-room'); room = null; view = null; queue = []; seenKey = ''; show('home'); $('#result').classList.remove('open'); };
 $('#btnLeave').onclick = leave;
 $('#btnQuit').onclick = () => { if (confirm('Leave this battle?')) leave(); };
+$('#btnSpeed').textContent = speed < 1 ? '2x' : '1x';
+$('#btnSpeed').onclick = () => { speed = speed < 1 ? 1 : 0.5; localStorage.setItem('ssbuif-speed', speed); $('#btnSpeed').textContent = speed < 1 ? '2x' : '1x'; };
 
-socket.on('fail', (m) => { toast(m); if (m === 'Room not found.') sessionStorage.removeItem('ssbuif-room'); });
+socket.on('fail', (m) => { toast(m); if (m === 'Room not found.') sessionStorage.removeItem('ssbuif-room'); if (plan && !playing) render(); });
 socket.on('room', (r) => {
   room = r; you = r.you;
   sessionStorage.setItem('ssbuif-room', r.code);
-  if (!r.started) { state = null; $('#result').classList.remove('open'); show('builder'); renderBuilder(); }
+  if (!r.started) { view = null; queue = []; seenKey = ''; $('#result').classList.remove('open'); show('builder'); renderBuilder(); }
 });
 socket.on('state', ({ state: s, you: y }) => {
-  you = y; prevState = state; state = s;
-  if (!document.querySelector('#battle.active')) { sel = null; mode = null; show('battle'); }
-  renderBattle();
+  you = y;
+  const key = s.turn + ':' + s.log.length + ':' + s.phase;
+  if (key === seenKey) return;
+  seenKey = key;
+  if (!document.querySelector('#battle.active')) show('battle');
+  queue.push({ s, fresh: !view && !queue.length });
+  if (!playing) playQueue();
 });
 
 // ---------- builder ----------
@@ -63,7 +74,7 @@ function renderBuilder() {
   $('#roomInfo').textContent = room.mode === 'pve' ? '' : room.code;
   const me = room.players[you];
   $('#lobby').innerHTML = room.mode === 'pve'
-    ? `<span class="p">Solo vs CPU</span>`
+    ? '<span class="p">Solo vs CPU</span>'
     : room.players.map((p, i) => p ? `<span class="p ${p.ready ? 'ready' : ''}">${esc(p.name)}${i === you ? ' (you)' : ''} · ${p.ready ? 'ready' : 'building'}${p.connected ? '' : ' · offline'}</span>` : `<span class="p">Waiting for opponent… share code <b>${room.code}</b></span>`).join('');
   const usedA = new Set(team.map((t) => t.aid).filter(Boolean));
   let html = '';
@@ -76,13 +87,12 @@ function renderBuilder() {
     const a = t.aid && DATA.assists[t.aid];
     html += `<div class="tslot filled"><button class="x" data-rm="${i}">✕</button><span class="lbl">${lbl}</span>
       <span class="nm" data-focus="${f.id}"><i class="tdot t-${f.type}"></i>${esc(f.name)}</span>
-      <select data-ast="${i}">${opts}</select>${a && a.series === f.series ? '<span class="star">★ series bonus</span>' : ''}</div>`;
+      <select data-ast="${i}">${opts}</select>${a ? `<span class="star">${a.series === f.series ? '★ series bonus' : esc(a.trigger)}</span>` : ''}</div>`;
   }
   $('#team').innerHTML = html;
   $('#team').querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => { team.splice(+b.dataset.rm, 1); saveTeam(); renderBuilder(); });
   $('#team').querySelectorAll('[data-ast]').forEach((s) => s.onchange = () => { team[+s.dataset.ast].aid = s.value || null; saveTeam(); renderBuilder(); });
   $('#team').querySelectorAll('[data-focus]').forEach((s) => s.onclick = () => { focusF = s.dataset.focus; renderBuilder(); });
-
   $('#fGrid').innerHTML = Object.values(DATA.fighters).map((f) => `<div class="gcell ${team.some((t) => t.fid === f.id) ? 'picked' : ''} ${focusF === f.id ? 'focus' : ''}" data-f="${f.id}">${portrait(f)}<div class="nm"><i class="tdot t-${f.type}"></i> ${esc(f.name)}</div></div>`).join('');
   $('#fGrid').querySelectorAll('.gcell').forEach((c) => c.onclick = () => {
     const id = c.dataset.f;
@@ -90,7 +100,7 @@ function renderBuilder() {
     else if (focusF === id && team.some((t) => t.fid === id)) { team = team.filter((t) => t.fid !== id); saveTeam(); }
     focusF = id; renderBuilder();
   });
-  $('#fDetail').innerHTML = focusF ? fighterDetail(DATA.fighters[focusF], true) : '<p class="muted">Tap a fighter to see their kit, tap again to add them. Your first 3 picks start on the field; picks 4–6 wait on the bench.</p>';
+  $('#fDetail').innerHTML = focusF ? fighterDetail(DATA.fighters[focusF]) : '<p class="muted">Tap a fighter to see their kit, tap again to add them. Your first 3 picks start on the field; picks 4–6 wait on the bench.</p>';
   const ready = me && me.ready;
   $('#btnReady').textContent = ready ? 'Waiting for opponent…' : team.length < 3 ? `Pick ${3 - team.length} more` : 'Ready';
   $('#btnReady').disabled = ready || team.length < 3;
@@ -103,246 +113,445 @@ $('#btnRandom').onclick = () => {
 };
 $('#btnReady').onclick = () => socket.emit('team', { team, placement: [0, 2, 4] });
 
-function arrowStr(f, enemy) { return f.arrows.map((a) => (enemy ? ARROW_ICON_EN : ARROW_ICON_ME)[a]).join(' '); }
-function fighterDetail(f, picking) {
+function arrowsHTML(pat, enemy, changed) {
+  const icons = enemy ? ICON_EN : ICON_ME;
+  return `<div class="arrows3 ${changed ? 'changed' : ''}">${['L', 'F', 'R'].map((a) => `<span class="${pat.arrows.includes(a) ? 'on' : ''}">${icons[a]}</span>`).join('')}${pat.all ? '<b class="all">ALL</b>' : ''}</div>`;
+}
+function fighterDetail(f) {
   const inTeam = team.some((t) => t.fid === f.id);
   return `<h3><i class="tdot t-${f.type}"></i>${esc(f.name)} <span class="muted" style="font-size:12px;font-weight:400">${esc(f.series)}</span></h3>
-  <div class="chips"><span class="chip">${f.type}</span><span class="chip">${f.dmg === 'Phys' ? 'Physical' : 'Special'}</span><span class="chip">Arrows ${arrowStr(f)}</span><span class="chip">Weak: ${f.weak} · Break ${f.break}</span></div>
+  <div class="chips"><span class="chip">${f.type}</span><span class="chip">${f.dmg === 'Phys' ? 'Physical' : 'Special'}</span><span class="chip">Weak: ${f.weak} · Break ${f.break}</span></div>
+  ${arrowsHTML(pattern(f, {}, { type: 'attack' }), false)}
   <div class="stats"><div><b>${f.hp * 10}</b><small>HP</small></div><div><b>${f.patk}</b><small>P.Atk</small></div><div><b>${f.pdef}</b><small>P.Def</small></div><div><b>${f.satk}</b><small>S.Atk</small></div><div><b>${f.sdef}</b><small>S.Def</small></div></div>
-  <div class="kit"><p><b>${esc(f.skill.name)}</b> <span class="muted">CD ${f.skill.cd} · ready turn ${f.skill.startCd + 1}</span> — ${esc(f.skill.text)}</p>
+  <div class="kit"><p><b>${esc(f.skill.name)}</b> <span class="muted">${f.skill.kind} · CD ${f.skill.cd} · ready turn ${f.skill.startCd + 1}</span> — ${esc(f.skill.text)}</p>
   <p><b>${esc(f.final.name)}</b> <span class="muted">Final Smash</span> — ${esc(f.final.text)}</p></div>
-  ${picking ? `<p class="muted" style="margin:6px 0 0">${inTeam ? 'Tap again to remove.' : team.length >= 6 ? 'Team is full.' : 'Tap again to add to your team.'}</p>` : ''}`;
+  <p class="muted" style="margin:6px 0 0">${inTeam ? 'Tap again to remove.' : team.length >= 6 ? 'Team is full.' : 'Tap again to add to your team.'}</p>`;
 }
 
-// ---------- battle ----------
-const unitById = (uid) => { for (const s of state.sides) if (s.units[uid]) return s.units[uid]; return null; };
-const colOf = (u) => state.sides[u.side].slots.indexOf(u.uid);
-const isMyTurn = () => state && state.phase === 'plan' && state.active === you;
-const has = (u, s) => (u.statuses[s] || 0) > 0;
-function comboRole(side, uid) {
-  if (side.combos[uid]) return 'base';
-  if (Object.values(side.combos).some((p) => p.includes(uid))) return 'partner';
-  return null;
-}
+// ---------- battle helpers ----------
+const sideOf = (i) => view.sides[i];
+const unitById = (uid) => { for (const s of view.sides) if (s.units[uid]) return s.units[uid]; return null; };
+const has = (u, s) => ((u.statuses || {})[s] || 0) > 0;
+const isMyTurn = () => view && view.phase === 'plan' && view.active === you && !playing;
+const canPlan = () => isMyTurn() && !!plan && !plan.locked;
+const slotsOf = (sideIdx) => (sideIdx === you && plan && isMyTurn() ? plan.slots : sideOf(sideIdx).slots);
+const benchOf = (sideIdx) => (sideIdx === you && plan && isMyTurn() ? plan.bench : sideOf(sideIdx).bench);
+const colIn = (sideIdx, uid) => slotsOf(sideIdx).indexOf(uid);
+function enemyAt(col) { if (col < 0 || col > 4) return null; const s = sideOf(1 - you); const uid = s.slots[col]; return uid && !s.units[uid].ko ? s.units[uid] : null; }
 
-function targetsOf(u) {
-  const f = DATA.fighters[u.fid], c = colOf(u), out = [];
-  const enemy = state.sides[1 - u.side];
-  let arrows = f.arrows;
-  if (u.timed.arm && u.timed.arm.name === 'Megawatt') arrows = arrows.includes('F') ? ['F'] : [arrows[0]];
-  for (const a of arrows) {
-    const cc = c + { F: 0, L: -1, R: 1 }[a];
-    if (cc < 0 || cc > 4) continue;
-    const uid = enemy.slots[cc];
-    if (uid && !enemy.units[uid].ko) out.push({ uid, dir: { F: 'Front', L: 'Right', R: 'Left' }[a] });
-  }
-  return out;
+function resetPlan() {
+  plan = null; sel = null; mode = null;
+  if (!view || view.phase !== 'plan' || view.active !== you) return;
+  const s = sideOf(you);
+  plan = { ops: [], actions: {}, slots: s.slots.slice(), bench: s.bench.slice(), swapped: false, locked: false };
 }
-
-function cardHTML(u, enemy, extra = '') {
+function actionOf(uid) { return (plan && plan.actions[uid]) || { type: 'attack' }; }
+function patternFor(u, sideIdx) {
   const f = DATA.fighters[u.fid];
-  const side = state.sides[u.side];
+  if (sideIdx !== you || !plan || !isMyTurn()) return pattern(f, u, { type: 'attack' });
+  const act = actionOf(u.uid);
+  const ctx = {};
+  const across = enemyAt(colIn(you, u.uid));
+  if (across) ctx.copied = DATA.fighters[across.fid];
+  if (act.type === 'combo') { const base = sideOf(you).units[act.base]; ctx.base = base ? patternFor(base, you) : null; }
+  return pattern(f, u, act, ctx);
+}
+const plannedFs = () => (plan ? Object.values(plan.actions).filter((a) => a.type === 'final').length : 0);
+
+// ---------- rendering ----------
+function meterHTML(side, spent) {
+  const m = side.meter || 0;
+  const avail = Math.max(0, m - spent * 100);
+  return `<div class="track ${avail >= 100 ? 'full' : ''}"><i style="width:${m / 3}%" class="spent"></i><i style="width:${avail / 3}%"></i></div><b>${Math.floor(avail)}%</b>`;
+}
+
+function cardHTML(u, sideIdx) {
+  const f = DATA.fighters[u.fid];
+  const enemy = sideIdx !== you;
   const hpPct = Math.max(0, u.hp / u.maxHp * 100);
   const hpCls = hpPct < 25 ? 'low' : hpPct < 55 ? 'mid' : '';
   const weakPos = f.weak === 'Front' ? (enemy ? 'bottom' : 'top') : f.weak === 'Left' ? 'left' : 'right';
   const pips = Array.from({ length: f.break }, (_, i) => `<i class="${i < u.breakCount ? 'on' : ''}"></i>`).join('');
-  const sts = Object.entries(u.statuses).filter(([, n]) => n > 0).map(([s]) => `<span>${STATUS_SHORT[s] || s}</span>`);
+  const sts = Object.entries(u.statuses || {}).filter(([, n]) => n > 0).map(([s]) => `<span>${STATUS_SHORT[s] || s}</span>`);
+  if (u.c4) sts.push('<span>C4</span>');
   const buffs = [];
-  if (u.timed.tough > 0) buffs.push('Tough'); if (u.timed.hylian > 0) buffs.push('Shield'); if (u.timed.leaf > 0) buffs.push('Leaf'); if (u.timed.levin > 0) buffs.push('Levin');
-  if (u.timed.art) buffs.push(u.timed.art.name); if (u.timed.arm) buffs.push(u.timed.arm.name);
-  if (u.guards.length) buffs.push('Guard'); if (u.next && (u.next.mult || u.next.crit)) buffs.push('Charged'); if (u.c4) sts.push('<span>C4</span>');
-  const pve = state.mode === 'pve' && u.side === 1;
-  const meter = pve
-    ? `<div class="bar2 gauge"><i style="width:${u.gauge / 3 * 100}%"></i></div>`
-    : `<div class="bar2 meter ${u.meter >= 100 ? 'full' : ''}"><i style="width:${u.meter / 3}%"></i></div>`;
-  const role = comboRole(side, u.uid);
-  const cd = u.cd > 0 ? `<span class="badge">CD ${u.cd}</span>` : `<span class="badge ready">SKILL</span>`;
-  const ast = u.aid ? `<span class="badge ast" title="${esc(DATA.assists[u.aid].name)}">${DATA.assists[u.aid].series === f.series ? '★' : 'A'}</span>` : '';
-  return `<div class="card ${has(u, 'broken') ? 'broken' : ''} ${role || ''} ${extra}" data-uid="${u.uid}">
+  const t = u.timed || {};
+  if (t.tough) buffs.push('Tough'); if (t.hylian) buffs.push('Shield'); if (t.leaf) buffs.push('Leaf'); if (t.levin) buffs.push('Levin');
+  if (t.art) buffs.push(t.art.name); if (t.arm) buffs.push(t.arm.name);
+  if ((u.guards || []).length) buffs.push('Guard'); if (u.next && (u.next.mult || u.next.crit)) buffs.push('Charged');
+  const pve = view.mode === 'pve' && sideIdx === 1;
+  const pat = patternFor(u, sideIdx);
+  const basePat = pattern(f, u, { type: 'attack' });
+  const changed = pat.all !== basePat.all || pat.none || pat.arrows.join() !== basePat.arrows.join();
+  let tag = '';
+  if (!enemy && plan && isMyTurn()) {
+    const a = actionOf(u.uid);
+    if (a.type === 'skill') tag = `<span class="atag ${f.skill.kind === 'Support' ? 'support' : 'skill'}">${esc(f.skill.name)}${a.choice ? ' · ' + esc(a.choice) : ''}</span>`;
+    else if (a.type === 'final') tag = '<span class="atag final">FINAL SMASH</span>';
+    else if (a.type === 'combo') { const b = sideOf(you).units[a.base]; tag = `<span class="atag combo">combo → ${b ? esc(DATA.fighters[b.fid].name) : '?'}</span>`; }
+  }
+  const cd = u.cd > 0 ? `<span class="badge">CD ${u.cd}</span>` : '<span class="badge ready">SKILL</span>';
+  const ast = u.aid ? `<span class="badge ast">${DATA.assists[u.aid].series === f.series ? '★' : 'A'}</span>` : '';
+  const sub = pve ? `gauge ${u.gauge}/4` : u.fsCd > 0 ? 'FS cooldown' : '';
+  return `<div class="card ${has(u, 'broken') ? 'broken' : ''} ${u.ko ? 'ko' : ''}" data-uid="${u.uid}">
     <span class="weak ${weakPos}"></span>${cd}${ast}
     ${portrait(f)}
     <div class="nm"><i class="tdot t-${f.type}"></i>${esc(f.name)}</div>
     <div class="bar2 hp ${hpCls}"><i style="width:${hpPct}%"></i></div>
-    <div class="hpnum"><span>${u.hp}</span><span>${pve ? 'gauge' : Math.floor(u.meter) + '%'}</span></div>
-    ${meter}
-    <div class="arrows">${f.arrows.map((a) => `<span>${(enemy ? ARROW_ICON_EN : ARROW_ICON_ME)[a]}</span>`).join('')}</div>
+    <div class="hpnum"><span>${u.hp}</span><span>${sub}</span></div>
+    ${pve ? `<div class="bar2 gauge"><i style="width:${u.gauge / 4 * 100}%"></i></div>` : ''}
+    ${arrowsHTML(pat, enemy, changed && !enemy)}
     <div class="pips">${pips}</div>
     <div class="sts">${sts.join('')}${buffs.map((b) => `<span class="buff">${b}</span>`).join('')}</div>
+    ${tag}
   </div>`;
 }
 
-function renderBattle() {
-  if (!state || !DATA) return;
-  const me = state.sides[you], en = state.sides[1 - you];
-  const selU = sel && me.units[sel] && !me.units[sel].ko ? me.units[sel] : null;
-  if (!selU) { sel = null; if (mode !== 'midna') mode = null; }
-  const tgts = selU && colOf(selU) >= 0 ? targetsOf(selU) : [];
-  const turnTxt = state.phase === 'over' ? 'Battle over' : isMyTurn() ? 'Your turn' : `${esc(en.name)}'s turn`;
-  $('#turnInfo').innerHTML = `${turnTxt} <span class="muted" style="font-weight:400">· T${state.turn}${state.mode === 'pve' ? ` · Wave ${state.wave}/${state.waves}` : ''}</span>`;
-  $('#enemyName').innerHTML = `<span>${esc(en.name)}</span><span>${state.mode === 'pvp' ? `Swap CD ${en.swapCd}` : ''}</span>`;
-  $('#myName').innerHTML = `<span>${esc(me.name)} (you)</span><span>Swap ${me.swapCd ? 'CD ' + me.swapCd : 'ready'}</span>`;
+function render() {
+  if (!view || !DATA) return;
+  const me = sideOf(you), en = sideOf(1 - you);
+  const selU = sel ? me.units[sel] : null;
+  if (!selU || selU.ko) sel = null;
+  const turnTxt = view.phase === 'over' ? 'Battle over' : playing ? 'Playing…' : view.active === you ? 'Your turn' : `${esc(en.name)}'s turn`;
+  $('#turnInfo').innerHTML = `${turnTxt} <span class="muted" style="font-weight:400">· T${view.turn}${view.mode === 'pve' ? ` · Wave ${view.wave}/${view.waves}` : ''}</span>`;
+  $('#enemyName').textContent = en.name;
+  $('#myName').textContent = `${me.name} (you)`;
+  $('#enemyMeter').innerHTML = view.mode === 'pve' ? '' : meterHTML(en, 0);
+  $('#myMeter').innerHTML = meterHTML(me, isMyTurn() ? plannedFs() : 0);
 
-  // rows
-  const row = (side, enemy) => side.slots.map((uid, c) => {
-    const u = uid ? side.units[uid] : null;
-    let extra = '';
-    if (u) {
-      if (!enemy && sel === uid) extra += ' selected';
-      if (enemy) { const t = tgts.find((x) => x.uid === uid); if (t) extra += ' targeted' + (t.dir === DATA.fighters[u.fid].weak && !has(u, 'broken') ? ' weakhit' : ''); if (mode === 'midna' && midnaCols.includes(c)) extra += ' selected'; }
-      if (!enemy && mode === 'move' && sel !== uid) extra += ' moveable';
-      if (!enemy && mode === 'combo' && sel !== uid) extra += ' moveable';
-    }
-    const moveable = !enemy && !u && mode === 'move' ? 'moveable' : '';
-    return `<div class="slot ${u ? '' : 'empty'} ${moveable}" data-col="${c}" data-side="${enemy ? 'en' : 'me'}">${u ? cardHTML(u, enemy, extra) : ''}</div>`;
+  let tgts = [];
+  if (sel && canPlan() && colIn(you, sel) >= 0) {
+    const act = actionOf(sel);
+    const pat = patternFor(me.units[sel], you);
+    const c = colIn(you, act.type === 'combo' ? act.base : sel);
+    if (pat.all) tgts = en.slots.filter(Boolean).map((uid) => ({ uid, dir: null }));
+    else for (const a of pat.arrows) { const t = enemyAt(c + OFF[a]); if (t) tgts.push({ uid: t.uid, dir: { F: 'Front', L: 'Right', R: 'Left' }[a] }); }
+  }
+
+  const row = (sideIdx) => slotsOf(sideIdx).map((uid, c) => {
+    const u = uid ? sideOf(sideIdx).units[uid] : null;
+    const moveable = sideIdx === you && mode === 'move' ? 'moveable' : '';
+    return `<div class="slot ${u ? '' : 'empty'} ${moveable}" data-col="${c}">${u ? cardHTML(u, sideIdx) : ''}</div>`;
   }).join('');
-  $('#enemyRow').innerHTML = row(en, true);
-  $('#myRow').innerHTML = row(me, false);
-
-  const benchHTML = (side, mine) => `<span class="label">Bench</span>` + (side.bench.length ? side.bench.map((uid) => {
-    const u = side.units[uid], f = DATA.fighters[u.fid];
-    return `<div class="bcard ${mine && mode === 'swap' ? 'pickable' : ''}" data-bench="${uid}">${portrait(f)}${esc(f.name)} <span class="muted">${u.hp}</span></div>`;
-  }).join('') : '<span class="muted" style="font-size:11px">empty</span>');
-  $('#enemyBench').innerHTML = benchHTML(en, false);
-  $('#myBench').innerHTML = benchHTML(me, true);
-
-  // wire
-  $('#myRow').querySelectorAll('.slot').forEach((s) => s.onclick = () => onMySlot(+s.dataset.col));
-  $('#enemyRow').querySelectorAll('.slot').forEach((s) => s.onclick = () => onEnemySlot(+s.dataset.col));
-  $('#myBench').querySelectorAll('[data-bench]').forEach((b) => b.onclick = () => {
-    if (mode === 'swap' && sel) { act({ type: 'swap', uid: sel, benchUid: b.dataset.bench }); mode = null; }
-    else { inspect = b.dataset.bench; sel = null; renderPanel(); }
+  $('#enemyRow').innerHTML = row(1 - you);
+  $('#myRow').innerHTML = row(you);
+  document.querySelectorAll('#myRow .card').forEach((el) => {
+    if (el.dataset.uid === sel) el.classList.add('selected');
+    if (mode === 'combo' && el.dataset.uid !== sel) el.classList.add('moveable');
   });
-  $('#enemyBench').querySelectorAll('[data-bench]').forEach((b) => b.onclick = () => { inspect = b.dataset.bench; sel = null; renderPanel(); });
-
+  for (const t of tgts) {
+    const el = document.querySelector(`#enemyRow .card[data-uid="${t.uid}"]`);
+    if (!el) continue;
+    el.classList.add('targeted');
+    const u = en.units[t.uid];
+    if (t.dir && t.dir === DATA.fighters[u.fid].weak && !has(u, 'broken')) el.classList.add('weakhit');
+  }
+  const benchHTML = (sideIdx) => {
+    const side = sideOf(sideIdx), mine = sideIdx === you;
+    const list = benchOf(sideIdx).filter((b) => side.units[b] && !side.units[b].ko);
+    return '<span class="label">Bench</span>' + (list.length ? list.map((uid) => {
+      const u = side.units[uid], f = DATA.fighters[u.fid];
+      return `<div class="bcard ${mine && mode === 'swap' ? 'pickable' : ''}" data-bench="${uid}">${portrait(f)}${esc(f.name)} <span class="muted">${u.hp}</span></div>`;
+    }).join('') : '<span class="muted" style="font-size:11px">empty</span>') + (mine ? `<span class="muted" style="font-size:10px;margin-left:auto">swap ${side.swapCd ? 'CD ' + side.swapCd : 'ready'}</span>` : '');
+  };
+  $('#enemyBench').innerHTML = benchHTML(1 - you);
+  $('#myBench').innerHTML = benchHTML(you);
+  $('#myRow').querySelectorAll('.slot').forEach((s) => s.onclick = () => onMySlot(+s.dataset.col));
+  $('#enemyRow').querySelectorAll('.slot').forEach((s) => s.onclick = () => { const uid = sideOf(1 - you).slots[+s.dataset.col]; if (uid) { inspect = uid; sel = null; mode = null; render(); } });
+  $('#myBench').querySelectorAll('[data-bench]').forEach((b) => b.onclick = () => onBench(b.dataset.bench));
+  $('#enemyBench').querySelectorAll('[data-bench]').forEach((b) => b.onclick = () => { inspect = b.dataset.bench; sel = null; render(); });
   renderPanel();
-  $('#ticker').innerHTML = state.log.slice(-2).map((l) => `<div>${esc(l)}</div>`).join('');
-  $('#logList').innerHTML = state.log.slice().reverse().map((l) => `<div>${esc(l)}</div>`).join('');
-  $('#btnEnd').disabled = !isMyTurn();
-  $('#btnEnd').textContent = isMyTurn() ? 'Attack! (end turn)' : state.phase === 'over' ? 'Battle over' : 'Opponent is planning…';
-  playEvents();
-  renderResult();
+  $('#btnEnd').disabled = !canPlan();
+  $('#btnReset').disabled = !canPlan();
+  $('#btnEnd').textContent = canPlan() ? 'Lock in' : plan && plan.locked ? 'Locked in…' : view.phase === 'over' ? 'Battle over' : playing ? 'Playing…' : 'Opponent is planning…';
 }
 
 function renderPanel() {
   const p = $('#panel');
-  const me = state.sides[you];
+  const me = sideOf(you);
   const u = sel ? me.units[sel] : inspect ? unitById(inspect) : null;
-  if (!u) { p.innerHTML = `<p class="muted">${isMyTurn() ? 'Tap one of your fighters to move it or use its skill. Red outlines show who it will hit; a glow means a weak-side hit.' : 'Tap any fighter to see its kit.'}</p>`; return; }
+  if (!u) {
+    p.innerHTML = `<p class="muted">${canPlan() ? 'Tap one of your fighters to pick its action or move it. Everyone attacks by default. Red outlines show who it will hit; a glow means a weak-side hit.' : 'Tap any fighter to see its kit.'}</p>`;
+    return;
+  }
   const f = DATA.fighters[u.fid];
   const a = u.aid ? DATA.assists[u.aid] : null;
-  const mine = u.side === you;
-  const onField = colOf(u) >= 0;
-  const stTxt = Object.entries(u.statuses).filter(([, n]) => n > 0).map(([s, n]) => `${DATA.statuses[s] ? DATA.statuses[s].name : s} (${n})`).join(', ');
+  const onField = colIn(u.side, u.uid) >= 0;
+  const stTxt = Object.entries(u.statuses || {}).filter(([, n]) => n > 0).map(([s, n]) => `${DATA.statuses[s] ? DATA.statuses[s].name : s} (${n})`).join(', ');
   let html = `<h3><i class="tdot t-${f.type}"></i>${esc(f.name)} <span class="muted" style="font-size:12px;font-weight:400">${f.type} · ${f.dmg === 'Phys' ? 'Physical' : 'Special'} · weak ${f.weak}</span></h3>`;
-  if (mine && isMyTurn() && onField && !u.ko) {
-    const side = state.sides[you];
-    const role = comboRole(side, u.uid);
-    const skillReady = u.cd === 0 && !u.skillUsed && !['zap', 'sleep', 'freeze', 'broken'].some((x) => has(u, x));
-    html += `<div class="acts">
-      <button data-a="move" class="${mode === 'move' ? 'on' : ''}">${mode === 'move' ? 'Tap a lane…' : 'Move'}</button>
-      <button data-a="skill" ${skillReady ? '' : 'disabled'}>${esc(f.skill.name)} ${u.cd ? `(CD ${u.cd})` : u.skillUsed ? '(used)' : ''}</button>
-      ${u.meter >= 100 && !(state.mode === 'pve' && u.side === 1) ? `<button data-a="final" class="fs" ${u.fsUsed ? 'disabled' : ''}>FINAL SMASH</button>` : `<button disabled>Final Smash ${Math.floor(u.meter)}%</button>`}
-      ${a && a.active ? `<button data-a="assist" ${u.assistUsed ? 'disabled' : ''} class="${mode === 'midna' ? 'on' : ''}">${esc(a.name)}${u.assistUsed ? ' (used)' : ''}</button>` : ''}
-      ${role === 'partner' ? '<button data-a="uncombo">Leave combo</button>' : `<button data-a="combo" class="${mode === 'combo' ? 'on' : ''}">${mode === 'combo' ? 'Tap a base…' : 'Join combo'}</button>`}
-      <button data-a="swap" class="${mode === 'swap' ? 'on' : ''}" ${side.swapCd || !side.bench.length ? 'disabled' : ''}>${mode === 'swap' ? 'Tap a bench fighter…' : side.swapCd ? `Swap (CD ${side.swapCd})` : 'Swap with bench'}</button>
+  if (u.side === you && canPlan() && onField && !u.ko) {
+    const act = actionOf(u.uid);
+    const avail = me.meter - plannedFs() * 100 + (act.type === 'final' ? 100 : 0);
+    const fsOk = u.fsCd === 0 && avail >= 100;
+    html += `<div class="seg">
+      <button data-act="attack" class="${act.type === 'attack' && mode !== 'combo' ? 'on' : ''}">Attack</button>
+      <button data-act="skill" class="${act.type === 'skill' ? 'on' : ''}" ${u.cd === 0 ? '' : 'disabled'}>${u.cd ? `Skill (CD ${u.cd})` : 'Skill'}</button>
+      <button data-act="final" class="fs ${act.type === 'final' ? 'on' : ''}" ${fsOk ? '' : 'disabled'}>${u.fsCd ? 'FS (cooldown)' : 'Final Smash'}</button>
+      <button data-act="combo" class="${act.type === 'combo' || mode === 'combo' ? 'on' : ''}">${mode === 'combo' ? 'Tap leader' : 'Combo'}</button>
+    </div>
+    <div class="row2">
+      <button data-a="move" class="${mode === 'move' ? 'on' : ''}" ${has(u, 'freeze') ? 'disabled' : ''}>${mode === 'move' ? 'Tap a lane…' : 'Move'}</button>
+      <button data-a="swap" class="${mode === 'swap' ? 'on' : ''}" ${me.swapCd || plan.swapped || !plan.bench.some((b) => me.units[b] && !me.units[b].ko) ? 'disabled' : ''}>${mode === 'swap' ? 'Tap a bench fighter…' : me.swapCd ? `Swap (CD ${me.swapCd})` : 'Swap with bench'}</button>
     </div>`;
-    if (mode === 'choice' && f.skill.choices) html += `<div class="choices">${f.skill.choices.map((c) => `<button data-choice="${c}">${c}</button>`).join('')}<button data-choice="" class="ghost">Cancel</button></div>`;
-    if (mode === 'midna') html += `<p class="muted">Tap two enemy lanes to swap (${midnaCols.length}/2).</p>`;
+    if (act.type === 'skill' && f.skill.choices) html += `<div class="row2" style="grid-template-columns:repeat(${f.skill.choices.length},1fr)">${f.skill.choices.map((c) => `<button data-choice="${c}" class="${act.choice === c ? 'on' : ''}">${c}</button>`).join('')}</div>`;
+    const pat = patternFor(u, you);
+    const note = act.type === 'combo' ? 'Attacks right after its leader, along the leader\'s arrows.' : pat.none ? (act.type === 'skill' ? 'Support skill — no attack this turn.' : 'No attack this turn.') : pat.all ? 'Hits every enemy.' : '';
+    if (note) html += `<p class="note">${note}</p>`;
   }
-  html += `<p><b>${esc(f.skill.name)}</b> <span class="muted">CD ${f.skill.cd}${u.cd ? ` · ready in ${u.cd}` : ' · ready'}</span> — ${esc(f.skill.text)}</p>`;
-  html += `<p><b>${esc(f.final.name)}</b> — ${esc(f.final.text)}</p>`;
+  html += `<p><b>${esc(f.skill.name)}</b> <span class="muted">${f.skill.kind} · CD ${f.skill.cd}${u.cd ? ` · ready in ${u.cd}` : ' · ready'}</span> — ${esc(f.skill.text)}</p>`;
+  html += `<p><b>${esc(f.final.name)}</b> <span class="muted">${u.fsCd ? 'cooling down' : '100% meter'}</span> — ${esc(f.final.text)}</p>`;
   if (a) html += `<p><b>${esc(a.name)}</b> <span class="muted">${esc(a.trigger)}</span> — ${esc(a.effect)} ${a.series === f.series ? `<span style="color:var(--accent)">★ ${esc(a.bonus)}</span>` : ''}</p>`;
   html += `<p class="muted">HP ${u.hp}/${u.maxHp} · Break ${u.breakCount}/${f.break}${stTxt ? ' · ' + esc(stTxt) : ''}</p>`;
   p.innerHTML = html;
-  p.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => onAction(b.dataset.a, u));
-  p.querySelectorAll('[data-choice]').forEach((b) => b.onclick = () => { const c = b.dataset.choice; mode = null; if (c) act({ type: 'skill', uid: u.uid, choice: c }); else renderBattle(); });
+  p.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => setAction(u, b.dataset.act));
+  p.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => { mode = mode === b.dataset.a ? null : b.dataset.a; render(); });
+  p.querySelectorAll('[data-choice]').forEach((b) => b.onclick = () => { plan.actions[u.uid] = { type: 'skill', choice: b.dataset.choice }; render(); });
 }
 
-function onAction(a, u) {
+function setAction(u, type) {
   const f = DATA.fighters[u.fid];
-  if (a === 'move') { mode = mode === 'move' ? null : 'move'; return renderBattle(); }
-  if (a === 'skill') { if (f.skill.choices) { mode = 'choice'; return renderPanel(); } return act({ type: 'skill', uid: u.uid }); }
-  if (a === 'final') return act({ type: 'final', uid: u.uid });
-  if (a === 'assist') {
-    if (u.aid === 'midna') { mode = 'midna'; midnaCols = []; return renderBattle(); }
-    return act({ type: 'assist', uid: u.uid });
-  }
-  if (a === 'combo') { mode = mode === 'combo' ? null : 'combo'; return renderBattle(); }
-  if (a === 'uncombo') return act({ type: 'uncombo', uid: u.uid });
-  if (a === 'swap') { mode = mode === 'swap' ? null : 'swap'; return renderBattle(); }
+  if (type === 'combo') { mode = mode === 'combo' ? null : 'combo'; return render(); }
+  mode = null;
+  if (type === 'attack') delete plan.actions[u.uid];
+  else if (type === 'skill') plan.actions[u.uid] = { type: 'skill', choice: f.skill.choices ? f.skill.choices[0] : null };
+  else if (type === 'final') plan.actions[u.uid] = { type: 'final' };
+  const leads = type === 'attack' || (type === 'skill' && f.skill.kind === 'Attack');
+  if (!leads) for (const [k, a] of Object.entries(plan.actions)) if (a.type === 'combo' && a.base === u.uid) delete plan.actions[k];
+  render();
 }
 
 function onMySlot(col) {
-  const me = state.sides[you];
-  const uid = me.slots[col];
   inspect = null;
-  if (mode === 'move' && sel) { act({ type: 'move', uid: sel, col }); mode = null; return; }
-  if (mode === 'combo' && sel && uid && uid !== sel) { act({ type: 'combo', uid: sel, base: uid }); mode = null; return; }
-  if (!uid) {
-    if (sel && isMyTurn()) { act({ type: 'move', uid: sel, col }); mode = null; }
-    return;
-  }
-  if (sel === uid) { sel = null; mode = null; } else { sel = uid; if (mode !== 'midna') mode = null; }
-  renderBattle();
+  if (!canPlan()) { sel = slotsOf(you)[col] || null; return render(); }
+  const uid = plan.slots[col];
+  if (mode === 'move' && sel) { planMove(sel, col); mode = null; return render(); }
+  if (mode === 'combo' && sel && uid && uid !== sel) { planCombo(sel, uid); mode = null; return render(); }
+  if (!uid) { if (sel) planMove(sel, col); mode = null; return render(); }
+  sel = sel === uid ? null : uid; mode = null;
+  render();
 }
-function onEnemySlot(col) {
-  const en = state.sides[1 - you];
-  if (mode === 'midna' && sel) {
-    if (!midnaCols.includes(col)) midnaCols.push(col);
-    if (midnaCols.length === 2) { act({ type: 'assist', uid: sel, cols: midnaCols }); mode = null; midnaCols = []; return; }
-    return renderBattle();
-  }
-  const uid = en.slots[col];
-  if (!uid) return;
-  inspect = uid; sel = null; mode = null;
-  renderBattle();
+function onBench(uid) {
+  if (mode === 'swap' && sel && canPlan()) {
+    const c = plan.slots.indexOf(sel);
+    plan.slots[c] = uid;
+    plan.bench = plan.bench.map((b) => (b === uid ? sel : b));
+    plan.ops.push({ type: 'swap', uid: sel, benchUid: uid });
+    plan.swapped = true;
+    for (const [k, a] of Object.entries(plan.actions)) if (k === sel || a.base === sel) delete plan.actions[k];
+    sel = uid; mode = null;
+  } else { inspect = uid; sel = null; }
+  render();
+}
+function planMove(uid, col) {
+  const me = sideOf(you), u = me.units[uid];
+  if (has(u, 'freeze')) return toast(`${DATA.fighters[u.fid].name} is Frozen and can't move.`);
+  const from = plan.slots.indexOf(uid);
+  if (from === col) return;
+  const other = plan.slots[col];
+  if (other && has(me.units[other], 'freeze')) return toast('That fighter is Frozen and can\'t move.');
+  plan.slots[col] = uid; plan.slots[from] = other || null;
+  plan.ops.push({ type: 'move', uid, col });
+}
+function planCombo(uid, baseUid) {
+  const base = sideOf(you).units[baseUid], bf = DATA.fighters[base.fid];
+  const cap = bf.arrows.length === 1 ? 2 : bf.arrows.length === 2 ? 1 : 0;
+  if (!cap) return toast('3-arrow fighters can only join a combo, not lead one.');
+  const ba = actionOf(baseUid);
+  if (!(ba.type === 'attack' || (ba.type === 'skill' && bf.skill.kind === 'Attack'))) return toast(`${bf.name} must be attacking to lead a combo.`);
+  if (Object.values(plan.actions).some((a) => a.type === 'combo' && a.base === uid)) return toast('A combo leader can\'t join another combo.');
+  const count = Object.entries(plan.actions).filter(([k, a]) => a.type === 'combo' && a.base === baseUid && k !== uid).length;
+  if (count >= cap) return toast(`${bf.name} can only take ${cap} partner${cap > 1 ? 's' : ''}.`);
+  plan.actions[uid] = { type: 'combo', base: baseUid };
 }
 
-function act(action) { socket.emit('act', action); }
-$('#btnEnd').onclick = () => { if (!isMyTurn()) return; sel = null; mode = null; act({ type: 'end' }); };
-$('#btnLog').onclick = () => $('#logDrawer').classList.add('open');
-$('#btnLogClose').onclick = () => $('#logDrawer').classList.remove('open');
+$('#btnEnd').onclick = () => {
+  if (!canPlan()) return;
+  socket.emit('lock', { ops: plan.ops, actions: plan.actions });
+  plan.locked = true; sel = null; mode = null;
+  render();
+};
+socket.on('fail', () => { if (plan && plan.locked) { plan.locked = false; render(); } });
+$('#btnReset').onclick = () => { if (canPlan()) { resetPlan(); render(); } };
 
-// floating numbers / banners from the last update
-let lastEventsKey = '';
-function playEvents() {
-  const evs = state.events || [];
-  const key = state.turn + ':' + state.log.length + ':' + evs.length;
-  if (key === lastEventsKey) return;
-  lastEventsKey = key;
-  let delay = 0;
-  for (const e of evs.slice(0, 40)) {
-    if (e.t === 'fs') { const u = unitById(e.uid); if (u) setTimeout(() => banner(`${DATA.fighters[u.fid].final.name}!`), delay); delay += 300; continue; }
-    if (e.t === 'break') { setTimeout(() => banner('SHIELD BREAK!'), delay); }
-    const card = document.querySelector(`.card[data-uid="${e.uid}"]`);
+// ---------- playback ----------
+function appendLogs(lines) {
+  const box = $('#logList');
+  for (const l of lines) {
+    const d = document.createElement('div');
+    d.textContent = l;
+    d.className = (l.startsWith('—') ? 'turn ' : '') + 'new';
+    box.appendChild(d);
+  }
+  while (box.children.length > 250) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+function applySnap(snap) {
+  view.turn = snap.turn; view.active = snap.active; view.wave = snap.wave;
+  snap.sides.forEach((s, i) => { view.sides[i] = { ...view.sides[i], ...s }; });
+}
+const cardEl = (uid) => document.querySelector(`.card[data-uid="${uid}"]`);
+function centerOf(el) { const r = el.getBoundingClientRect(), fr = $('#field').getBoundingClientRect(); return { x: r.left - fr.left + r.width / 2, y: r.top - fr.top + r.height / 2 }; }
+function fxAt(el, kind) {
+  if (!el) return;
+  const c = centerOf(el);
+  const fx = document.createElement('div');
+  fx.className = 'fx ' + kind; fx.style.left = c.x + 'px'; fx.style.top = c.y + 'px';
+  $('#field').appendChild(fx);
+  setTimeout(() => fx.remove(), 800);
+}
+function shot(fromEl, toEl, ms) {
+  if (!fromEl || !toEl) return;
+  const a = centerOf(fromEl), b = centerOf(toEl);
+  const fx = document.createElement('div');
+  fx.className = 'fx shot'; fx.style.left = a.x + 'px'; fx.style.top = a.y + 'px';
+  $('#field').appendChild(fx);
+  fx.animate([{ left: a.x + 'px', top: a.y + 'px' }, { left: b.x + 'px', top: b.y + 'px' }], { duration: ms, easing: 'ease-in', fill: 'forwards' });
+  setTimeout(() => fx.remove(), ms + 60);
+}
+function floats(events) {
+  let i = 0;
+  for (const e of events) {
+    const card = e.uid && cardEl(e.uid);
     if (!card) continue;
     let txt = null, cls = '';
-    if (e.t === 'dmg') { txt = (e.crit ? '' : '') + e.n; cls = e.crit ? 'crit' : e.weak ? 'weak' : ''; }
+    if (e.t === 'dmg') { txt = String(e.n); cls = e.crit ? 'crit' : e.weak ? 'weak' : ''; card.classList.add('hitfx'); setTimeout(() => card.classList.remove('hitfx'), 400); }
     else if (e.t === 'heal') { txt = '+' + e.n; cls = 'heal'; }
     else if (e.t === 'block') { txt = 'BLOCK'; cls = 'info'; }
     else if (e.t === 'miss') { txt = 'MISS'; cls = 'info'; }
     else if (e.t === 'reflect') { txt = 'REFLECT'; cls = 'info'; }
     else if (e.t === 'ko') { txt = 'KO!'; cls = 'crit'; }
+    else if (e.t === 'break') { txt = 'BREAK!'; cls = 'crit'; }
     else if (e.t === 'status') { txt = (STATUS_SHORT[e.s] || e.s).toUpperCase(); cls = 'info'; }
+    else if (e.t === 'enter') { txt = 'IN!'; cls = 'info'; }
     if (txt === null) continue;
-    setTimeout(() => {
-      const el = document.createElement('div');
-      el.className = 'float ' + cls; el.textContent = txt;
-      card.appendChild(el); card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash');
-      setTimeout(() => el.remove(), 1300);
-    }, delay);
-    delay += 120;
+    const el = document.createElement('div');
+    el.className = 'float ' + cls; el.textContent = txt;
+    el.style.animationDelay = (i++ * 0.15) + 's';
+    card.appendChild(el);
+    setTimeout(() => el.remove(), 1800);
   }
+}
+function caption(text, sideIdx) {
+  const c = $('#caption');
+  if (!text) { c.classList.remove('show'); return; }
+  c.textContent = text; c.className = 'caption show ' + (sideIdx === you ? 'mine' : sideIdx == null ? '' : 'enemy');
+}
+function turnBanner(text, mine) {
+  const b = document.createElement('div');
+  b.className = 'turnBanner ' + (mine ? 'mine' : 'enemy'); b.textContent = text;
+  b.style.animationDuration = Math.max(speed, 0.6) + 's';
+  document.body.appendChild(b); setTimeout(() => b.remove(), 1100 * Math.max(speed, 0.6));
+}
+function animFor(step, u) {
+  const key = `${u.fid}.${step.kind}`;
+  if (ANIMS[key]) return ANIMS[key];
+  if (step.kind === 'skill' && step.skillKind === 'Support') return 'ring';
+  if (step.kind === 'assist' || step.kind === 'effect') return 'burst';
+  return DATA.fighters[u.fid].dmg === 'Phys' ? 'slash' : 'shot';
+}
+
+async function playStep(step) {
+  const actorU = step.actor ? unitById(step.actor) : null;
+  if (step.logs.length) appendLogs(step.logs);
+  if (step.kind === 'turn') {
+    applySnap(step.snap); render();
+    turnBanner(step.side === you ? 'YOUR TURN' : `${sideOf(step.side).name.toUpperCase()}'S TURN`, step.side === you);
+    await wait(1000); return;
+  }
+  if (step.kind === 'wave') { applySnap(step.snap); render(); turnBanner(step.label.toUpperCase(), true); await wait(1300); return; }
+  if (step.kind === 'move') {
+    const before = {};
+    document.querySelectorAll('.card').forEach((el) => { before[el.dataset.uid] = el.getBoundingClientRect(); });
+    applySnap(step.snap); render();
+    caption(step.label, step.side);
+    let movedAny = false;
+    document.querySelectorAll('.card').forEach((el) => {
+      const b = before[el.dataset.uid];
+      if (!b) { el.animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'none' }], { duration: 450 * speed }); movedAny = true; return; }
+      const a = el.getBoundingClientRect();
+      const dx = b.left - a.left, dy = b.top - a.top;
+      if (Math.abs(dx) + Math.abs(dy) < 2) return;
+      movedAny = true;
+      el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 600 * speed, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    });
+    await wait(movedAny ? 1000 : 500);
+    caption(null); return;
+  }
+  if (step.kind === 'final' && !step.small && actorU) {
+    const f = DATA.fighters[actorU.fid];
+    const o = $('#fsOverlay');
+    o.innerHTML = `<div class="fsWrap"><div class="fsPort" style="animation-duration:${1.9 * speed}s"><img src="images/${f.art}.png" alt="" onerror="this.remove()"><span>${initials(f.name)}</span></div><div class="fsTitle">FINAL SMASH</div><div class="fsName">${esc(step.label)}</div><div class="fsWho">${esc(f.name)}</div></div>`;
+    o.classList.add('open');
+    await wait(1900);
+    o.classList.remove('open');
+    applySnap(step.snap); render();
+    const tg = (step.targets || []).map(cardEl).filter(Boolean);
+    $('#field').classList.add('shake'); setTimeout(() => $('#field').classList.remove('shake'), 520);
+    tg.forEach((el) => fxAt(el, 'burst'));
+    floats(step.events);
+    await wait(1400);
+    return;
+  }
+  caption(actorU ? `${DATA.fighters[actorU.fid].name}${step.label && step.label !== 'Attack' ? ' — ' + step.label : ''}` : step.label, actorU ? actorU.side : null);
+  const actEl = actorU ? cardEl(actorU.uid) : null;
+  if (actEl) actEl.classList.add('acting');
+  await wait(350);
+  const targets = (step.targets || []).map(cardEl).filter(Boolean);
+  const kind = actorU ? animFor(step, actorU) : 'burst';
+  if (actEl && targets.length && ['attack', 'skill', 'combo', 'final'].includes(step.kind)) {
+    actEl.classList.add(actorU.side === you ? 'lunge-up' : 'lunge-down');
+    await wait(220);
+    if (kind === 'shot') { targets.forEach((t) => shot(actEl, t, 340 * speed)); await wait(350); }
+    targets.forEach((t) => fxAt(t, kind === 'shot' ? 'burst' : kind));
+  } else if (kind === 'ring' && actEl) fxAt(actEl, 'ring');
+  else targets.forEach((t) => fxAt(t, 'burst'));
+  await wait(150);
+  applySnap(step.snap); render();
+  const actEl2 = actorU ? cardEl(actorU.uid) : null;
+  if (actEl2) actEl2.classList.add('acting');
+  floats(step.events);
+  await wait(step.kind === 'info' ? 800 : 1150);
+  if (actEl2) actEl2.classList.remove('acting');
+  caption(null);
+  await wait(200);
+}
+
+async function playQueue() {
+  playing = true;
+  while (queue.length) {
+    const { s, fresh } = queue.shift();
+    if (!view || fresh) {
+      view = JSON.parse(JSON.stringify(s));
+      $('#logList').innerHTML = '';
+      const tl = s.timeline || [];
+      const lastTurn = Math.max(0, tl.map((t) => t.kind).lastIndexOf('turn'));
+      const replay = tl.slice(lastTurn);
+      const replayLogs = replay.reduce((n, t) => n + t.logs.length, 0);
+      appendLogs(s.log.slice(0, Math.max(0, s.log.length - replayLogs)));
+      if (replay.length && replay[0].snap) applySnap(replay[0].snap);
+      render();
+      for (const stp of replay) await playStep(stp);
+    } else {
+      plan = null; sel = null; mode = null;
+      view.phase = 'resolving'; render();
+      for (const stp of s.timeline || []) await playStep(stp);
+    }
+    view = JSON.parse(JSON.stringify(s));
+  }
+  playing = false;
+  resetPlan();
+  render();
+  renderResult();
 }
 
 function renderResult() {
   const r = $('#result');
-  if (state.phase !== 'over') { r.classList.remove('open'); return; }
-  const win = state.winner === you;
-  const txt = state.winner === -1 ? 'DRAW' : win ? 'VICTORY' : 'DEFEAT';
-  const sub = state.mode === 'pve' ? (win ? `All ${state.waves} waves cleared!` : `Fell on wave ${state.wave}.`) : state.winner === -1 ? '' : `${esc(state.sides[state.winner].name)} wins!`;
+  if (!view || view.phase !== 'over') { r.classList.remove('open'); return; }
+  const win = view.winner === you;
+  const txt = view.winner === -1 ? 'DRAW' : win ? 'VICTORY' : 'DEFEAT';
+  const sub = view.mode === 'pve' ? (win ? `All ${view.waves} waves cleared!` : `Fell on wave ${view.wave}.`) : view.winner === -1 ? '' : `${esc(view.sides[view.winner].name)} wins!`;
   r.innerHTML = `<div class="sheet result"><div class="muted">GAME!</div><div class="big-t">${txt}</div><p>${sub}</p><div class="stack"><button class="big" id="btnRematch">Rematch</button><button class="ghost" id="btnHome">Home</button></div></div>`;
-  setTimeout(() => r.classList.add('open'), 900);
-  $('#btnRematch').onclick = () => { r.classList.remove('open'); state = null; socket.emit('rematch'); };
+  setTimeout(() => r.classList.add('open'), 600);
+  $('#btnRematch').onclick = () => { r.classList.remove('open'); view = null; seenKey = ''; socket.emit('rematch'); };
   $('#btnHome').onclick = leave;
 }

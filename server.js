@@ -14,7 +14,7 @@ const server = http.createServer(app);
 const io = new Server(server);
 
 const rooms = new Map(); // code -> room
-const CPU_DELAY = 900;
+const CPU_DELAY = 600;
 
 const code = () => {
   let c;
@@ -33,7 +33,7 @@ function emitRoom(room) {
   room.players.forEach((p, i) => {
     if (!p || !p.socketId) return;
     io.to(p.socketId).emit('room', { ...publicRoom(room), you: i });
-    if (room.state) io.to(p.socketId).emit('state', { state: engine.view(room.state), you: i });
+    if (room.state) io.to(p.socketId).emit('state', { state: room.state, you: i });
   });
 }
 
@@ -112,10 +112,10 @@ io.on('connection', (socket) => {
     maybeStart(f.room);
   });
 
-  socket.on('act', (action = {}) => {
+  socket.on('lock', (plan = {}) => {
     const f = findBySocket(socket.id);
     if (!f || !f.room.state) return fail('No battle running.');
-    const r = engine.apply(f.room.state, f.i, action);
+    const r = engine.lock(f.room.state, f.i, plan);
     if (r.error) return fail(r.error);
     f.room.state = r.state;
     emitRoom(f.room);

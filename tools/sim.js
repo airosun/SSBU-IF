@@ -13,7 +13,7 @@ for (let g = 0; g < N; g++) {
   let st = newGame({ mode: 'pvp', names: ['A', 'B'], teams: [t0, t1] });
   st.sides.forEach((s) => { s.isCpu = true; });
   let guard = 0;
-  while (st.phase === 'plan' && guard++ < 400) st = runCpu(st, st.active);
+  while (st.phase === 'plan' && guard++ < 3000) st = runCpu(st, st.active);
   if (st.phase !== 'over') throw new Error('Game did not finish');
   turns += st.turn;
   if (st.winner === -1) { draws++; continue; }
@@ -26,7 +26,7 @@ for (let g = 0; g < N; g++) {
 for (let g = 0; g < PVE; g++) {
   let st = newGame({ mode: 'pve', names: ['P'], teams: [randomTeam(6)], difficulty: 'normal' });
   let guard = 0;
-  while (st.phase === 'plan' && guard++ < 600) st = runCpu(st, st.active);
+  while (st.phase === 'plan' && guard++ < 3000) st = runCpu(st, st.active);
   if (st.phase !== 'over') throw new Error('PvE did not finish');
   if (st.winner === 0) pveClears++;
 }

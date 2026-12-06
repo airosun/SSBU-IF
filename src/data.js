@@ -42,34 +42,53 @@ const SKILLS = {
   mario: ['Cape', 3, 1, 'Reflects the first Special attack aimed at Mario this enemy turn back at its attacker.'],
   peach: ['Toad', 3, 1, 'Counter: the first attack on Peach this enemy turn is cancelled and she heals 15%.'],
   bowser: ['Tough Guy', 4, 2, 'For 2 turns Bowser takes 40% less damage and can\'t be broken.'],
-  dk: ['Hand Slap', 3, 1, 'Light physical hit on the 3 enemies across and beside DK; each loses 1 break count.'],
+  dk: ['Hand Slap', 3, 1, 'Replaces his attack: physical hits on the enemies across and on both sides (↖ ↑ ↗); each loses 1 break count.'],
   link: ['Hylian Shield', 3, 1, 'For 2 turns, blocks the first Special attack aimed at Link each enemy turn.'],
   zelda: ['Nayru\'s Love', 4, 2, 'This enemy turn, reflects Special attacks aimed at Zelda or the allies beside her.'],
-  ganon: ['Warlock Punch', 4, 2, 'Next attack deals +80% and counts as a weak-point hit from any direction.'],
-  marth: ['Shield Breaker', 3, 1, 'Next attack deals +50% and lowers the target\'s break count by 1 extra.'],
-  ike: ['Aether', 3, 1, 'This turn Ike heals 30% of the damage he deals.'],
-  robin: ['Levin Sword', 3, 1, 'For 2 turns Robin\'s attacks also hit adjacent lanes for 30% and cause Zap.'],
-  pikachu: ['Thunder', 3, 1, 'The enemy across takes Special damage and is Zapped.'],
-  charizard: ['Flare Blitz', 3, 1, 'Next attack deals +50% and causes Burn; Charizard takes 10% max HP recoil.'],
+  ganon: ['Warlock Punch', 4, 2, 'This attack deals +80% and counts as a weak-point hit from any direction.'],
+  marth: ['Shield Breaker', 3, 1, 'This attack deals +50% and lowers the target\'s break count by 1 extra.'],
+  ike: ['Aether', 3, 1, 'Ike attacks and heals 30% of the damage he deals.'],
+  robin: ['Levin Sword', 3, 1, 'Robin attacks; for this turn and next, her attacks also hit adjacent lanes for 30% and cause Zap.'],
+  pikachu: ['Thunder', 3, 1, 'Replaces his attack: Special hit on the enemy across only (↑) that causes Zap.'],
+  charizard: ['Flare Blitz', 3, 1, 'This attack deals +50% and causes Burn; Charizard takes 10% max HP recoil.'],
   lucario: ['Double Team', 3, 1, 'Dodges the first attack aimed at Lucario this enemy turn and counterattacks. Passive Aura: +1% damage for every 2% HP lost.'],
-  kirby: ['Inhale', 4, 3, 'Copies the skill of the enemy across and uses it right away.'],
+  kirby: ['Inhale', 4, 3, 'Copies the skill of the enemy across and uses it right away (Kirby only attacks if the copied skill is an Attack skill).'],
   mk: ['Dimensional Cape', 3, 1, 'Takes no damage this enemy turn.'],
   samus: ['Charge Shot', 3, 1, 'Samus skips her attack this turn; her next attack deals +100%.'],
-  ridley: ['Skewer', 4, 2, 'Next attack on a broken enemy deals double damage.'],
+  ridley: ['Skewer', 4, 2, 'This attack deals double damage to broken enemies.'],
   fox: ['Reflector', 2, 0, 'Reflects the first Special attack aimed at Fox this enemy turn.'],
-  falco: ['Reflector Throw', 3, 1, 'The enemy across loses 1 break count and 20% S.Def for 2 turns.'],
+  falco: ['Reflector Throw', 3, 1, 'Replaces his attack: Special hit on the enemy across only (↑); it loses 1 break count and 20% S.Def for 2 turns.'],
   ness: ['PSI Magnet', 3, 1, 'This enemy turn, Special attacks on Ness heal him instead of hurting him.'],
-  sonic: ['Spin Dash', 2, 0, 'This turn Sonic\'s attack hits twice at 60% each.'],
+  sonic: ['Spin Dash', 2, 0, 'This attack hits twice at 60% each.'],
   megaman: ['Leaf Shield', 3, 1, 'Mega Man and the allies beside him take 25% less Special damage for 2 turns.'],
   ryu: ['Focus Attack', 3, 1, 'Absorbs the first attack on Ryu this enemy turn; his next attack is a guaranteed crit.'],
-  shulk: ['Monado Arts', 2, 0, 'Pick an Art for 2 turns: Buster (+30% damage, -20% defense), Shield (+40% defense, -20% damage) or Smash (+1 break damage per hit).', ['Buster', 'Shield', 'Smash']],
-  olimar: ['Pikmin Order', 3, 1, 'Pick a Pikmin for this turn\'s attacks: Red (Burn), Yellow (Zap), Purple (+1 break damage) or White (Poison).', ['Red', 'Yellow', 'Purple', 'White']],
-  palutena: ['Heavenly Light', 3, 1, 'Allies beside Palutena heal 15%, and every enemy takes light Special damage.'],
+  shulk: ['Monado Arts', 2, 0, 'Pick an Art for 2 turns, then attack: Buster (+30% damage, -20% defense), Shield (+40% defense, -20% damage) or Smash (+1 break damage per hit).', ['Buster', 'Shield', 'Smash']],
+  olimar: ['Pikmin Order', 3, 1, 'Pick a Pikmin, then attack: Red (Burn), Yellow (Zap), Purple (+1 break damage) or White (Poison).', ['Red', 'Yellow', 'Purple', 'White']],
+  palutena: ['Heavenly Light', 3, 1, 'Replaces her attack: allies beside Palutena heal 15%, and every enemy takes light Special damage.'],
   bayo: ['Witch Time', 4, 2, 'If Bayonetta is attacked this enemy turn, the attacker is Slowed.'],
-  minmin: ['ARM Swap', 2, 0, 'Pick an ARM for 2 turns: Ramram (attacks deal Special damage using P.Atk), Megawatt (+40% damage, front arrow only) or Dragon (+1 break damage).', ['Ramram', 'Megawatt', 'Dragon']],
-  inkling: ['Ink Up', 3, 1, 'Every enemy on Inkling\'s arrows is Inked.'],
+  minmin: ['ARM Swap', 2, 0, 'Pick an ARM for 2 turns, then attack: Ramram (attacks deal Special damage using P.Atk), Megawatt (+40% damage, ↑ only) or Dragon (+1 break damage).', ['Ramram', 'Megawatt', 'Dragon']],
+  inkling: ['Ink Up', 3, 1, 'Inkling attacks, and every enemy hit is Inked.'],
   snake: ['C4', 3, 1, 'Plants C4 on the enemy across; it explodes at the start of your next turn for big damage (uses S.Atk).'],
 };
+
+const KIND = {
+  mario: 'Support', peach: 'Support', bowser: 'Support', dk: 'Attack', link: 'Support', zelda: 'Support', ganon: 'Attack',
+  marth: 'Attack', ike: 'Attack', robin: 'Attack', pikachu: 'Attack', charizard: 'Attack', lucario: 'Support', kirby: 'Copy',
+  mk: 'Support', samus: 'Support', ridley: 'Attack', fox: 'Support', falco: 'Attack', ness: 'Support', sonic: 'Attack',
+  megaman: 'Support', ryu: 'Support', shulk: 'Attack', olimar: 'Attack', palutena: 'Attack', bayo: 'Support', minmin: 'Attack',
+  inkling: 'Attack', snake: 'Support',
+};
+
+// Final Smash shapes: F = enemy across, arrows = the fighter's own arrows, lane3 = across + both sides, all = every enemy
+const FS_SHAPE = {
+  mario: 'arrows', peach: 'all', bowser: 'F', dk: 'F', link: 'lane3', zelda: 'all', ganon: 'lane3', marth: 'F', ike: 'arrows',
+  robin: 'F', pikachu: 'all', charizard: 'arrows', lucario: 'all', kirby: 'all', mk: 'F', samus: 'lane3', ridley: 'all', fox: 'all',
+  falco: 'all', ness: 'all', sonic: 'all', megaman: 'lane3', ryu: 'F', shulk: 'F', olimar: 'all', palutena: 'all', bayo: 'all',
+  minmin: 'F', inkling: 'lane3', snake: 'all',
+};
+
+// Skill attack patterns that differ from the fighter's own arrows
+const SKILL_SHAPE = { dk: 'lane3', pikachu: 'F', falco: 'F', palutena: 'all' };
 
 // id: [final smash name, text, shape]  shape: front | arrows | all | lane3
 const FINALS = {
@@ -112,16 +131,16 @@ const ASSISTS = {
   hammerBro: ['Hammer Bro', 'Mario', 'This fighter\'s front attack', 'The enemies beside the target take 25% splash damage.', 'Splash rises to 40%.', 5, 10, 0, 5, 0],
   klaptrap: ['Klaptrap', 'Donkey Kong', 'This fighter\'s first hit each turn', 'Lowers the target\'s break count by 1 extra.', 'The target also loses 10% P.Def for 2 turns.', 10, 10, 0, 0, 0],
   ghirahim: ['Ghirahim', 'Zelda', 'This fighter\'s attacks', 'Targets get Bleed.', 'Bleed lasts 1 extra turn.', 0, 10, 5, 5, 0],
-  midna: ['Midna', 'Zelda', 'Once per battle, your setup phase', 'Swaps the slots of two enemies.', 'Both swapped enemies take Special damage.', 0, 0, 0, 10, 10, true],
-  skullKid: ['Skull Kid', 'Zelda', 'Once per battle, your setup phase', 'Flips the enemy formation, so lane 1 becomes lane 5.', 'Every enemy is also Zapped.', 10, 0, 0, 0, 10, true],
+  midna: ['Midna', 'Zelda', 'First time this fighter uses its skill', 'Pulls the enemy with the most HP into the lane across from this fighter, swapping places.', 'Both swapped enemies take Special damage.', 0, 0, 0, 10, 10],
+  skullKid: ['Skull Kid', 'Zelda', 'First time this fighter uses its skill', 'Flips the enemy formation, so lane 1 becomes lane 5.', 'Every enemy is also Zapped.', 10, 0, 0, 0, 10],
   moon: ['Moon', 'Zelda', 'Start of your 5th turn', 'Special damage to every enemy equal to 20% of their max HP.', 'Falls on your 4th turn instead.', 10, 0, 0, 5, 5],
   lyn: ['Lyn', 'Fire Emblem', 'This fighter\'s first attack of the battle', 'Guaranteed crit.', '+10% crit chance for the rest of the battle.', 5, 15, 0, 0, 0],
   blackKnight: ['Black Knight', 'Fire Emblem', 'Always on', 'This fighter takes 30% less physical damage.', 'This fighter also can\'t be Stunned.', 5, 0, 15, 0, 0],
   tiki: ['Tiki', 'Fire Emblem', 'Always on', 'Fire Emblem allies on the field get +10% P.Atk.', 'They also get +10% P.Def.', 10, 5, 5, 0, 0],
-  chef: ['Chef Kawasaki', 'Kirby', 'Once per battle, your setup phase', 'The enemy across is Slowed.', 'That enemy is also Burned.', 10, 0, 0, 0, 10, true],
+  chef: ['Chef Kawasaki', 'Kirby', 'First time this fighter uses its skill', 'The enemy across is Slowed.', 'That enemy is also Burned.', 10, 0, 0, 0, 10],
   metroid: ['Metroid', 'Metroid', 'Start of the battle', 'Latches onto the enemy across, draining 5% of its max HP each turn to heal this fighter until that enemy is broken.', 'Drain rises to 8%.', 10, 0, 0, 10, 0],
   krystal: ['Krystal', 'Star Fox', 'This fighter breaks an enemy', 'That enemy is also Frozen.', 'The frozen enemy also loses 20% S.Def for 2 turns.', 0, 0, 0, 10, 10],
-  shadow: ['Shadow', 'Sonic', 'Once per battle, your setup phase', 'Every enemy cooldown goes up by 2 turns.', 'Cooldowns go up by 3 turns instead.', 5, 10, 5, 0, 0, true],
+  shadow: ['Shadow', 'Sonic', 'Start of the battle (and each new PvE wave)', 'Every enemy cooldown goes up by 2 turns.', 'Cooldowns go up by 3 turns instead.', 5, 10, 5, 0, 0],
   wily: ['Wily Capsule', 'Mega Man', 'This fighter\'s attacks (30% chance)', 'Causes Burn, Freeze or Zap at random.', 'Chance rises to 50%.', 0, 0, 0, 15, 5],
   guile: ['Guile', 'Street Fighter', 'First hit on this fighter every 3 turns', 'Blocks that hit completely.', 'After blocking, counters with a Sonic Boom for Special damage.', 10, 0, 10, 0, 0],
   riki: ['Riki', 'Xenoblade', 'End of your turn', 'Allies beside this fighter heal 10% of their max HP.', 'Healing rises to 15%.', 10, 0, 0, 0, 10],
@@ -148,14 +167,14 @@ for (const r of ROWS) {
   const sk = SKILLS[id], fs = FINALS[id];
   fighters[id] = {
     id, name, series, type, dmg, arrows: arrows.split(' '), hp, patk, pdef, satk, sdef, weak, break: brk, art,
-    skill: { name: sk[0], cd: sk[1], startCd: sk[2], text: sk[3], choices: sk[4] || null },
-    final: { name: fs[0], text: fs[1] },
+    skill: { name: sk[0], cd: sk[1], startCd: sk[2], text: sk[3], choices: sk[4] || null, kind: KIND[id], shape: SKILL_SHAPE[id] || null },
+    final: { name: fs[0], text: fs[1], shape: FS_SHAPE[id] },
   };
 }
 
 const assists = {};
 for (const [id, a] of Object.entries(ASSISTS)) {
-  assists[id] = { id, name: a[0], series: a[1], trigger: a[2], effect: a[3], bonus: a[4], hp: a[5], patk: a[6], pdef: a[7], satk: a[8], sdef: a[9], active: !!a[10] };
+  assists[id] = { id, name: a[0], series: a[1], trigger: a[2], effect: a[3], bonus: a[4], hp: a[5], patk: a[6], pdef: a[7], satk: a[8], sdef: a[9] };
 }
 
 const statuses = {};
