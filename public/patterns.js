@@ -27,6 +27,7 @@
       }
       if (sk.kind === 'Support') return { arrows: [], all: false, none: true };
       if (sk.shape) return shapeToPattern(sk.shape, own);
+      if (f.id === 'hero' && action.choice === 'Bang') return shapeToPattern('lane3', own);
       if (f.id === 'minmin' && action.choice === 'Megawatt') return { arrows: megawatt(own), all: false, none: false };
       if (f.id === 'minmin' && action.choice && action.choice !== 'Megawatt') return { arrows: own.slice(), all: false, none: false };
       return { arrows: arm === 'Megawatt' ? megawatt(own) : own.slice(), all: false, none: false };

@@ -112,6 +112,13 @@ function spawnWave(st) {
 
 function battleStartAssists(st, side) {
   for (const u of allAlive(st, side)) {
+    if (hasAssist(u, 'nightmare')) {
+      step(st, 'assist', u, 'Nightmare');
+      const m = bonus(u) ? 0.7 : 0.8;
+      allAlive(st, 1 - side).forEach((t) => { t.mods.push({ stat: 'patk', mult: m, turns: 2 }, { stat: 'satk', mult: m, turns: 2 }); ev(st, { t: 'status', uid: t.uid, s: 'dark' }); });
+      log(st, `Nightmare darkens the stage! Enemies deal ${Math.round((1 - m) * 100)}% less damage for 2 turns.`);
+      endStep(st);
+    }
     if (hasAssist(u, 'shadow')) {
       step(st, 'assist', u, 'Shadow — Chaos Control');
       const n = bonus(u) ? 3 : 2;
@@ -218,13 +225,20 @@ function typeMult(atkType, defType) {
 }
 
 // ---------- damage ----------
+const gIdx = (u, g) => u.guards.indexOf(g);
 function hit(st, att, tgt, o) {
   if (!tgt || tgt.ko) return 0;
   const special = o.dmg === 'Special';
   if (st.cur && !st.cur.targets) st.cur.targets = [];
   if (st.cur && !st.cur.targets.includes(tgt.uid)) st.cur.targets.push(tgt.uid);
 
+  if (!o.final && o.attack && hasAssist(tgt, 'nintendog') && rnd() < 0.25) { log(st, `A Nintendog blocks the view — ${name(att)} misses ${name(tgt)}!`); ev(st, { t: 'miss', uid: tgt.uid }); return 0; }
   if (!o.final && !o.noGuard) {
+    if (gIdx(tgt, 'reflectAny') >= 0 && o.attack) {
+      tgt.guards.splice(gIdx(tgt, 'reflectAny'), 1);
+      log(st, `Tetrakarn! ${name(tgt)} reflects the attack back at ${name(att)}!`); ev(st, { t: 'reflect', uid: tgt.uid });
+      return hit(st, tgt, att, { ...o, noGuard: true, attack: false, statuses: null, dir: null });
+    }
     if (tgt.guards.includes('immune')) { log(st, `${name(tgt)} phases through the attack with Dimensional Cape.`); ev(st, { t: 'miss', uid: tgt.uid }); return 0; }
     if (hasAssist(tgt, 'guile') && tgt.guileReady) {
       tgt.guileReady = false; tgt.guileCd = 3;
@@ -286,6 +300,10 @@ function hit(st, att, tgt, o) {
   if (tgt.timed.tough > 0) m *= 0.6;
   if (!special && hasAssist(tgt, 'blackKnight')) m *= 0.7;
   if (special && tgt.timed.leaf > 0) m *= 0.75;
+  if (tgt.timed.wall > 0) m *= 0.7;
+  if (hasAssist(tgt, 'dillon') && o.attack && tgt.dillonTurn !== st.turn) { tgt.dillonTurn = st.turn; m *= 0.6; }
+  if (o.attack && hasAssist(att, 'goroh') && tgt.hp < tgt.maxHp * 0.5) m *= bonus(att) ? 1.4 : 1.25;
+  if (o.attack && hasAssist(att, 'knuckles') && bonus(att)) m *= 1.1;
   const tArt = tgt.timed.art, aArt = att.timed.art;
   if (tArt) m *= tArt.name === 'Buster' ? 1.2 : tArt.name === 'Shield' ? 0.714 : 1;
   if (aArt && o.attack) m *= aArt.name === 'Buster' ? 1.3 : aArt.name === 'Shield' ? 0.8 : 1;
@@ -324,8 +342,16 @@ function hit(st, att, tgt, o) {
   if (tgt.hp > 0 && hasAssist(att, 'squid') && o.attack && tgt.hp < tgt.maxHp * (bonus(att) ? 0.2 : 0.15)) {
     tgt.hp = 0; log(st, `Squid Sisters' concert finishes off ${name(tgt)}!`);
   }
-  if (tgt.hp <= 0) koUnit(st, tgt);
-  else if (o.statuses) for (const [s, n] of o.statuses) addStatus(st, tgt, s, n);
+  if (tgt.hp <= 0) {
+    koUnit(st, tgt);
+    if (hasAssist(att, 'shovelKnight') && !att.ko) { log(st, `Shovel Knight digs up treasure for ${name(att)}!`); healUnit(st, att, att.maxHp * 0.25); }
+  } else if (o.statuses) for (const [s, n] of o.statuses) addStatus(st, tgt, s, n);
+  if (o.attack && !att.ko) {
+    if (hasAssist(att, 'alucard')) healUnit(st, att, dmg * (bonus(att) ? 0.3 : 0.2));
+    if (!tgt.ko && hasAssist(tgt, 'sable') && rnd() < 0.3) { log(st, `Sablé Prince bites ${name(att)} — Poisoned!`); addStatus(st, att, 'poison', 3); }
+    if (!tgt.ko && hasAssist(tgt, 'starfy')) { log(st, `Starfy spins back at ${name(att)}!`); hit(st, tgt, att, { power: 25, dmg: 'Phys', noGuard: true, src: F(tgt).type }); }
+    if (!tgt.ko && !special && hasAssist(tgt, 'grayFox') && bonus(tgt) && tgt.grayCutTurn !== st.turn) { tgt.grayCutTurn = st.turn; log(st, `Gray Fox slashes back at ${name(att)}!`); hit(st, tgt, att, { power: 40, dmg: 'Phys', noGuard: true, src: F(tgt).type }); }
+  }
   return dmg;
 }
 
@@ -345,9 +371,16 @@ function breakUnit(st, att, tgt) {
 
 function koUnit(st, u) {
   if (u.ko) return;
+  const col = colOf(st, u);
   u.ko = true; u.hp = 0;
   log(st, `${name(u)} is KO'd!`);
   ev(st, { t: 'ko', uid: u.uid });
+  if (hasAssist(u, 'bomberman') && col >= 0 && !u.bombed) {
+    u.bombed = true;
+    log(st, 'Bomberman\'s bomb goes off!');
+    const foes = [...slotUnits(st, 1 - u.side, col - 1), ...slotUnits(st, 1 - u.side, col), ...slotUnits(st, 1 - u.side, col + 1)];
+    foes.forEach((t) => hit(st, u, t, { power: 120, dmg: 'Special', noGuard: true, src: F(u).type }));
+  }
 }
 
 // ---------- attacks ----------
@@ -377,8 +410,12 @@ function performAttack(st, a, base, pat, o = {}) {
   const nx = a.next || {};
   const targets = targetsFor(st, base, pat);
   if (!targets.length) { log(st, `${name(a)} has nothing to hit.`); return; }
+  const firstThisTurn = a.atkTurn !== st.turn;
+  a.atkTurn = st.turn;
+  let akiraUsed = !hasAssist(a, 'akira') || !firstThisTurn;
   for (const { t, dir, arrow } of targets) {
-    const hits = o.double ? [0.6, 0.6] : [1];
+    let hits = o.double ? [0.6, 0.6] : [1];
+    if (hasAssist(a, 'knuckleJoe')) { const j = bonus(a) ? 0.45 : 0.4; hits = hits.flatMap((h) => [h * j, h * j, h * j]); }
     for (const hm of hits) {
       if (t.ko || a.ko) continue;
       const statuses = (o.statuses || []).slice();
@@ -397,10 +434,15 @@ function performAttack(st, a, base, pat, o = {}) {
       if (hasAssist(a, 'klaptrap') && !o.klapDone) { breakExtra += 1; o.klapDone = true; if (bonus(a)) t.mods.push({ stat: 'pdef', mult: 0.9, turns: 2 }); }
       let mult = hm * (o.mult || 1) * (nx.mult || 1);
       if (o.vsBroken && has(t, 'broken')) mult *= o.vsBroken;
+      if (o.vsType && F(t).type === o.vsType.type) mult *= o.vsType.mult;
+      if (!akiraUsed) { mult *= 1.2; akiraUsed = true; }
+      if (hasAssist(a, 'springMan') && firstThisTurn && arrow === 'F') mult *= bonus(a) ? 1.45 : 1.3;
+      if (hasAssist(a, 'sukapon') && rnd() < 0.25) statuses.push(['stun', 1]);
       let crit = !!nx.crit || !!o.crit;
       if (hasAssist(a, 'lyn') && !a.lynUsed) { crit = true; a.lynUsed = true; }
       const power = o.power || (isP ? POW.partner : POW.attack);
-      const d = hit(st, a, t, { power, dmg: dmgType, atkStat, dir: pat.all ? null : dir, src: F(base).type, attack: true, mult, crit, breakExtra, anyDir: !!o.anyDir, statuses });
+      const d = hit(st, a, t, { power, dmg: dmgType, atkStat, dir: pat.all ? null : dir, src: F(base).type, attack: true, mult, crit, breakExtra, anyDir: !!o.anyDir || !!nx.anyDir, statuses, noDisadv: !!o.noDisadv, noGuard: hasAssist(a, 'knuckles') });
+      if (d > 0 && hasAssist(a, 'waluigi') && !t.ko) t.mods.push({ stat: 'pdef', mult: bonus(a) ? 0.8 : 0.9, turns: 2 });
       if (isP) addMeter(st, a.side, METER.combo);
       if (o.aether && d > 0) healUnit(st, a, d * 0.3);
       if (arrow === 'F' && hasAssist(a, 'hammerBro') && d > 0) {
@@ -414,10 +456,19 @@ function performAttack(st, a, base, pat, o = {}) {
       if (o.afterHit && !t.ko) o.afterHit(t);
     }
   }
+  if (hasAssist(a, 'zero') && !a.ko) {
+    const t = enemyAcross(st, a);
+    if (t) { log(st, `Zero follows up with a Z-Saber slash!`); hit(st, a, t, { power: bonus(a) ? 70 : 45, dmg: 'Phys', src: F(a).type }); }
+  }
   a.next = {};
 }
 
 // ---------- skills ----------
+const laneHits = (st, u, pat, o) => {
+  const targets = targetsFor(st, u, pat);
+  for (const { t, dir } of targets) hit(st, u, t, { dmg: 'Phys', dir, attack: true, ...o });
+  if (!targets.length) log(st, `${name(u)} hits nothing.`);
+};
 // Support skills: effect only, no attack. Attack skills: the skill is this turn's attack.
 const SKILL_FN = {
   mario: (st, u) => { u.guards.push('reflect'); log(st, 'Mario readies his Cape.'); },
@@ -464,6 +515,49 @@ const SKILL_FN = {
   olimar: (st, u, c, pat) => performAttack(st, u, u, pat, { pikmin: ['Red', 'Yellow', 'Purple', 'White'].includes(c) ? c : 'Red' }),
   minmin: (st, u, c) => { u.timed.arm = { name: ['Ramram', 'Megawatt', 'Dragon'].includes(c) ? c : 'Megawatt', turns: 2 }; performAttack(st, u, u, unitPattern(st, u, { type: 'attack' })); },
   inkling: (st, u, c, pat) => performAttack(st, u, u, pat, { statuses: [['inked', 2]] }),
+  luigi: (st, u, c, pat) => laneHits(st, u, pat, { power: 80 }),
+  yoshi: (st, u, c, pat) => performAttack(st, u, u, pat, { statuses: [['stun', 1]] }),
+  daisy: (st, u, c, pat) => performAttack(st, u, u, pat, { dmg: 'Special', power: 90, afterHit: (t) => t.mods.push({ stat: 'sdef', mult: 0.8, turns: 2 }) }),
+  bjr: (st, u) => { const t = enemyAcross(st, u); if (t) { t.c4 = { by: u.uid, side: u.side, power: 120, label: 'The Mechakoopa' }; log(st, `A Mechakoopa latches onto ${name(t)}.`); ev(st, { t: 'status', uid: t.uid, s: 'bomb' }); } else log(st, 'No one across for the Mechakoopa.'); },
+  wario: (st, u, c, pat) => laneHits(st, u, pat, { power: 80, statuses: [['poison', 3]] }),
+  rosa: (st, u) => { u.guards.push('nayru'); log(st, 'Rosalina warps space with Gravitational Pull.'); },
+  sheik: (st, u, c, pat) => performAttack(st, u, u, pat, { double: true }),
+  tlink: (st, u, c, pat) => laneHits(st, u, pat, { power: 60, statuses: [['burn', 2]] }),
+  zss: (st, u, c, pat) => performAttack(st, u, u, pat, { dmg: 'Special', power: 90, statuses: [['stun', 1]] }),
+  dsamus: (st, u, c, pat) => performAttack(st, u, u, pat, { mult: 1.4, statuses: [['poison', 3]] }),
+  dedede: (st, u, c, pat) => performAttack(st, u, u, pat, { mult: 1.7, breakExtra: 1 }),
+  wolf: (st, u, c, pat) => performAttack(st, u, u, pat, { mult: 1.3, noDisadv: true }),
+  greninja: (st, u) => { u.guards.push('dodge'); log(st, 'Greninja readies a Substitute.'); },
+  mewtwo: (st, u, c, pat) => performAttack(st, u, u, pat, { dmg: 'Special', power: 100, afterHit: (t) => { t.cd += 2; log(st, `${name(t)}'s skill is Disabled (+2 cooldown).`); } }),
+  jiggly: (st, u) => {
+    const c = colOf(st, u);
+    const ts = [...slotUnits(st, 1 - u.side, c - 1), ...slotUnits(st, 1 - u.side, c), ...slotUnits(st, 1 - u.side, c + 1)];
+    ts.forEach((t) => { st.cur.targets = (st.cur.targets || []).concat(t.uid); addStatus(st, t, 'sleep', 1); });
+    log(st, ts.length ? `Jigglypuff's song puts ${ts.map(name).join(', ')} to sleep.` : 'No one is close enough to hear the song.');
+  },
+  roy: (st, u, c, pat) => performAttack(st, u, u, pat, { mult: 1.4, statuses: [['burn', 2]] }),
+  lucina: (st, u) => { u.guards.push('dodge'); log(st, 'Lucina takes a Counter stance.'); },
+  corrin: (st, u, c, pat) => performAttack(st, u, u, pat, { dmg: 'Special', power: 90, statuses: [['bleed', 3]] }),
+  lucas: (st, u, c, pat) => performAttack(st, u, u, pat, { dmg: 'Special', power: 100, statuses: [['freeze', 1]] }),
+  pit: (st, u) => { u.guards.push('reflect'); log(st, 'Pit raises the Guardian Orbitars.'); },
+  villager: (st, u, c, pat) => performAttack(st, u, u, pat, { mult: 1.8 }),
+  isabelle: (st, u) => { const ns = neighbors(st, u); ns.forEach((n) => healUnit(st, n, n.maxHp * 0.2)); log(st, ns.length ? 'Isabelle throws a party for the allies beside her!' : 'Isabelle has no one beside her to cheer up.'); },
+  falcon: (st, u, c, pat) => performAttack(st, u, u, pat, { mult: 2 }),
+  pacman: (st, u, c, pat) => {
+    if (c === 'Cherry') { healUnit(st, u, u.maxHp * 0.15); performAttack(st, u, u, pat); }
+    else if (c === 'Bell') performAttack(st, u, u, pat, { statuses: [['stun', 1]] });
+    else performAttack(st, u, u, pat, { mult: 1.6 });
+  },
+  simon: (st, u, c, pat) => performAttack(st, u, u, pat, { statuses: [['burn', 2]], vsType: { type: 'Dark', mult: 1.5 } }),
+  ken: (st, u, c, pat) => performAttack(st, u, u, pat, { crit: true, statuses: [['burn', 2]] }),
+  pyra: (st, u, c, pat) => (c === 'Mythra' ? performAttack(st, u, u, pat, { double: true }) : performAttack(st, u, u, pat, { mult: 1.4, statuses: [['burn', 2]] })),
+  cloud: (st, u) => { u.next.mult = 2; u.next.anyDir = true; log(st, 'Cloud\'s Limit gauge is full.'); },
+  hero: (st, u, c, pat) => {
+    if (c === 'Heal') { healUnit(st, u, u.maxHp * 0.25); performAttack(st, u, u, pat); }
+    else if (c === 'Bang') { const ts = targetsFor(st, u, pat); ts.forEach(({ t, dir }) => hit(st, u, t, { power: 70, dmg: 'Special', dir, attack: true })); if (!ts.length) log(st, 'Bang hits nothing.'); }
+    else performAttack(st, u, u, pat, { mult: 1.6, dmg: 'Special', statuses: [['zap', 1]] });
+  },
+  joker: (st, u) => { u.guards.push('reflectAny'); log(st, 'Arsene casts Tetrakarn.'); },
   kirby: (st, u, c) => {
     const t = enemyAcross(st, u);
     if (!t || t.fid === 'kirby') { log(st, 'Kirby inhales… nothing to copy.'); return; }
@@ -476,6 +570,32 @@ const SKILL_FN = {
 
 function skillTriggersAssist(st, u) {
   if (u.assistUsed || !u.aid || u.ko) return;
+  const across = enemyAcross(st, u);
+  const once = (label, fn) => { u.assistUsed = true; step(st, 'assist', u, label); fn(); endStep(st); };
+  switch (u.aid) {
+    case 'arcadeBunny': { const foes = fieldUnits(st, 1 - u.side); if (!foes.length) return; const t = foes.reduce((a, b) => (b.hp < a.hp ? b : a)); return once('Arcade Bunny', () => { st.cur.targets = [t.uid]; log(st, `The claw grabs ${name(t)}!`); addStatus(st, t, 'stun', 1); }); }
+    case 'kappn': {
+      if (!across) return;
+      return once('Kapp\'n', () => {
+        const es = st.sides[1 - u.side];
+        st.cur.targets = [across.uid];
+        if (bonus(u)) { const d = Math.round(across.maxHp * 0.1); across.hp -= d; ev(st, { t: 'dmg', uid: across.uid, n: d }); if (across.hp <= 0) koUnit(st, across); }
+        const benchUid = es.bench.find((b) => !es.units[b].ko);
+        const isLeader = (es.stacks[across.uid] || []).length > 0;
+        if (!across.ko && benchUid && es.slots.includes(across.uid) && !isLeader) {
+          const c = es.slots.indexOf(across.uid);
+          es.slots[c] = benchUid; es.bench = es.bench.map((b) => (b === benchUid ? across.uid : b));
+          log(st, `Kapp'n drives off with ${name(across)}! ${name(es.units[benchUid])} comes in.`);
+          ev(st, { t: 'enter', uid: benchUid });
+        } else if (!across.ko) { addStatus(st, across, 'slowed', 1); log(st, `Kapp'n's bus slows ${name(across)} down.`); }
+      });
+    }
+    case 'nikki': return once('Nikki', () => { [u, ...neighbors(st, u)].forEach((a) => { a.timed.wall = 2; ev(st, { t: 'status', uid: a.uid, s: 'wall' }); }); log(st, 'Nikki doodles a wall in front of the team.'); });
+    case 'rodin': return once('Rodin', () => { const m = bonus(u) ? 1.5 : 1.3; u.mods.push({ stat: 'patk', mult: m, turns: 3 }, { stat: 'satk', mult: m, turns: 3 }); log(st, `Rodin empowers ${name(u)}!`); ev(st, { t: 'status', uid: u.uid, s: 'power' }); });
+    case 'takamaru': return once('Takamaru', () => { log(st, 'Takamaru throws knives at every enemy!'); fieldUnits(st, 1 - u.side).forEach((t) => hit(st, u, t, { power: 35, dmg: 'Phys', src: F(u).type })); });
+    case 'yuri': if (!across) return; return once('Yuri Kozukata', () => { st.cur.targets = [across.uid]; log(st, `Yuri's camera flash catches ${name(across)}!`); addStatus(st, across, 'stun', 1); addStatus(st, across, 'poison', 3); });
+    default: break;
+  }
   if (u.aid === 'midna') {
     const es = st.sides[1 - u.side];
     const myCol = colOf(st, u);
@@ -547,6 +667,23 @@ function finalSmash(st, u) {
     case 'bayo': foes.forEach((t) => hit(st, u, t, P(120, 'Special', { mult: fronts.includes(t) ? 2 : 1 }))); break;
     case 'minmin': fronts.forEach((t) => hit(st, u, t, P(270, 'Phys'))); break;
     case 'inkling': lane3.forEach((t) => hit(st, u, t, P(170, 'Special', { statuses: [['inked', 2]] }))); break;
+    case 'daisy':
+      foes.forEach((t) => { mark(t); addStatus(st, t, 'sleep', 1); });
+      [u, ...neighbors(st, u)].forEach((a) => healUnit(st, a, a.maxHp * 0.2)); break;
+    case 'luigi': lane3.forEach((t) => hit(st, u, t, P(POW.lane3, 'Special', { statuses: [['stun', 1]] }))); break;
+    case 'yoshi': case 'pacman': foes.forEach((t) => hit(st, u, t, P(POW.all, 'Phys'))); break;
+    case 'wario': case 'dedede': case 'falcon': fronts.forEach((t) => hit(st, u, t, P(280, 'Phys'))); break;
+    case 'cloud': fronts.forEach((t) => hit(st, u, t, P(270, 'Phys'))); break;
+    case 'sheik': lane3.forEach((t) => hit(st, u, t, P(POW.lane3, 'Phys'))); break;
+    case 'tlink': case 'pit': fronts.forEach((t) => hit(st, u, t, P(POW.huge, 'Phys'))); break;
+    case 'zss': case 'dsamus': case 'simon': case 'pyra': lane3.forEach((t) => hit(st, u, t, P(POW.lane3, 'Special'))); break;
+    case 'greninja': fronts.forEach((t) => hit(st, u, t, P(POW.huge, 'Special'))); break;
+    case 'mewtwo': foes.forEach((t) => hit(st, u, t, P(POW.all, 'Special', { halfDef: true }))); break;
+    case 'roy': case 'lucina': fronts.forEach((t) => hit(st, u, t, P(240, 'Phys', { crit: true }))); break;
+    case 'corrin': lane3.forEach((t) => hit(st, u, t, P(170, 'Phys', { breakExtra: 1 }))); break;
+    case 'villager': fronts.forEach((t) => hit(st, u, t, P(POW.huge, 'Phys'))); healUnit(st, u, u.maxHp * 0.2); break;
+    case 'isabelle': foes.forEach((t) => hit(st, u, t, P(120, 'Special'))); fieldUnits(st, u.side).forEach((a) => healUnit(st, a, a.maxHp * 0.1)); break;
+    case 'ken': fronts.forEach((t) => hit(st, u, t, P(POW.huge, 'Phys', { forceBreak: true }))); break;
     default: foes.forEach((t) => hit(st, u, t, P(POW.all, 'Special')));
   }
   if (!foes.length) log(st, 'No enemies to hit!');
@@ -566,7 +703,8 @@ function startTurn(st) {
   for (const u of allAlive(st, sideIdx)) {
     u.guards = [];
     u.hylianBlocked = false;
-    for (const k of ['tough', 'hylian', 'levin', 'leaf']) if (u.timed[k] > 0) { u.timed[k]--; if (!u.timed[k]) delete u.timed[k]; }
+    for (const k of ['tough', 'hylian', 'levin', 'leaf', 'wall']) if (u.timed[k] > 0) { u.timed[k]--; if (!u.timed[k]) delete u.timed[k]; }
+    if (hasAssist(u, 'grayFox')) u.guards.push('reflect');
     for (const k of ['art', 'arm']) if (u.timed[k]) { u.timed[k].turns--; if (u.timed[k].turns <= 0) delete u.timed[k]; }
     if (u.guileCd > 0 && --u.guileCd === 0) u.guileReady = true;
   }
@@ -585,8 +723,9 @@ function startTurn(st) {
   }
   for (const t of allAlive(st, enemy)) {
     if (t.c4 && t.c4.side === sideIdx) {
-      const by = unitBy(st, t.c4.by); t.c4 = null;
-      if (by) { step(st, 'effect', by, 'C4'); log(st, `C4 detonates on ${name(t)}!`); hit(st, by, t, { power: 160, dmg: 'Special', noGuard: true }); endStep(st); }
+      const by = unitBy(st, t.c4.by);
+      if (!by) t.c4 = null;
+      if (by) { const lbl = t.c4.label || 'C4'; const pw = t.c4.power || 160; t.c4 = null; step(st, 'effect', by, lbl); log(st, `${lbl} detonates on ${name(t)}!`); hit(st, by, t, { power: pw, dmg: 'Special', noGuard: true }); endStep(st); }
     }
   }
   for (const u of fieldUnits(st, sideIdx)) {
@@ -624,8 +763,40 @@ function startTurn(st) {
       endStep(st);
     }
   }
+  startTurnAssists(st, sideIdx);
   if (st.mode === 'pve' && side.isCpu) for (const u of fieldUnits(st, sideIdx)) u.gauge = Math.min(PVE_GAUGE, u.gauge + 1);
   cleanup(st);
+}
+
+function startTurnAssists(st, sideIdx) {
+  const side = st.sides[sideIdx], enemy = 1 - sideIdx, n = side.turnNo;
+  const foes = () => fieldUnits(st, enemy);
+  const rand = () => { const f = foes(); return f.length ? pick(f) : null; };
+  const lane3Of = (u) => { const c = colOf(st, u); return [...slotUnits(st, enemy, c - 1), ...slotUnits(st, enemy, c), ...slotUnits(st, enemy, c + 1)]; };
+  for (const u of fieldUnits(st, sideIdx)) {
+    if (u.ko || !u.aid) continue;
+    const b = bonus(u);
+    const run = (label, fn) => { step(st, 'assist', u, label); fn(); endStep(st); };
+    switch (u.aid) {
+      case 'andross': if (foes().length) run('Andross', () => { log(st, 'Andross spits tiles at every enemy!'); foes().forEach((t) => hit(st, u, t, { power: b ? 45 : 30, dmg: 'Special', src: F(u).type })); }); break;
+      case 'snagret': { const t = rand(); if (t) run('Burrowing Snagret', () => { log(st, `The Burrowing Snagret pecks ${name(t)}!`); hit(st, u, t, { power: 50, dmg: 'Phys', breakExtra: b ? 1 : 0, src: F(u).type }); }); break; }
+      case 'colorTV': { const t = rand(); if (t) run('Color TV-Game 15', () => { log(st, `The ball bounces into ${name(t)}!`); hit(st, u, t, { power: 30, dmg: 'Special', src: F(u).type }); hit(st, u, t, { power: 30, dmg: 'Special', src: F(u).type }); }); break; }
+      case 'devil': if (n === 3) run('Devil', () => { const es = st.sides[enemy]; es.slots.unshift(es.slots.pop()); log(st, 'Devil shifts the enemy formation one lane to the right!'); ev(st, { t: 'flip', side: enemy }); }); break;
+      case 'kawashima': { const low = foes().filter((t) => t.hp < t.maxHp * 0.5); if (low.length) run('Dr. Kawashima', () => { log(st, 'Dr. Kawashima\'s numbers explode!'); low.forEach((t) => { st.cur.targets = (st.cur.targets || []).concat(t.uid); const d = Math.round(t.maxHp * 0.1); t.hp -= d; ev(st, { t: 'dmg', uid: t.uid, n: d }); if (t.hp <= 0) koUnit(st, t); }); }); break; }
+      case 'wright': if (n === 2 && foes().length) run('Dr. Wright', () => { log(st, 'Dr. Wright builds skyscrapers under the enemy!'); foes().forEach((t) => hit(st, u, t, { power: 80, dmg: 'Phys', src: F(u).type })); }); break;
+      case 'fliesHand': { const t = enemyAcross(st, u); if (t) run('Flies & Hand', () => { log(st, `The Hand swats ${name(t)}!`); hit(st, u, t, { power: 40, dmg: 'Phys', src: F(u).type, statuses: rnd() < (b ? 0.5 : 0.25) ? [['stun', 1]] : null }); }); break; }
+      case 'ghosts': if (foes().length) run('Ghosts', () => { log(st, 'The Ghosts swarm the field!'); for (let i = 0; i < 4; i++) { const t = rand(); if (t) hit(st, u, t, { power: b ? 30 : 20, dmg: 'Special', src: F(u).type }); } }); break;
+      case 'isaac': { const t = enemyAcross(st, u); const c = colOf(st, u); if (t && c > 0) run('Isaac', () => { const es = st.sides[enemy]; [es.slots[c], es.slots[c - 1]] = [es.slots[c - 1], es.slots[c]]; log(st, `Isaac's Move Psynergy shoves ${name(t)} one lane over!`); ev(st, { t: 'pull', uid: t.uid }); }); break; }
+      case 'jeff': { const f = foes(); if (f.length) { const t = f.reduce((a2, b2) => (b2.hp < a2.hp ? b2 : a2)); run('Jeff', () => { log(st, `Jeff fires a rocket at ${name(t)}!`); hit(st, u, t, { power: b ? 90 : 60, dmg: 'Special', src: F(u).type }); }); } break; }
+      case 'motherBrain': if (n === 3 || (b && n > 3 && n % 3 === 0)) { const ts = lane3Of(u); if (ts.length) run('Mother Brain', () => { log(st, 'Mother Brain fires her laser!'); ts.forEach((t) => hit(st, u, t, { power: 120, dmg: 'Special', src: F(u).type })); }); } break;
+      case 'rathalos': if (n === 1) { const t = enemyAcross(st, u); if (t) run('Rathalos', () => { log(st, `Rathalos roars at ${name(t)} and breathes fire!`); st.cur.targets = [t.uid]; addStatus(st, t, 'stun', 1); addStatus(st, t, 'burn', 2); }); } break;
+      case 'sheriff': { const ts = lane3Of(u); if (ts.length) run('Sheriff', () => { log(st, 'The Sheriff opens fire!'); ts.forEach((t) => hit(st, u, t, { power: 25, dmg: 'Special', src: F(u).type })); }); break; }
+      case 'starman': { const t = enemyAcross(st, u); if (t) run('Starman', () => { log(st, `Starman fires PK Beam at ${name(t)}!`); hit(st, u, t, { power: 50, dmg: 'Special', src: F(u).type, statuses: b ? [['zap', 1]] : null }); }); break; }
+      case 'vince': { const f = foes(); if (f.length) { const t = f.reduce((a2, b2) => (b2.hp > a2.hp ? b2 : a2)); run('Vince', () => { st.cur.targets = [t.uid]; const d = Math.round(t.maxHp * 0.05); t.hp -= d; ev(st, { t: 'dmg', uid: t.uid, n: d }); log(st, `Vince's drawing chases ${name(t)} for ${d}.`); if (t.hp <= 0) koUnit(st, t); }); } break; }
+      case 'ashley': if (n === 2 && foes().length) run('Ashley', () => { log(st, 'Ashley\'s dark cloud spreads over the enemy!'); foes().forEach((t) => { st.cur.targets = (st.cur.targets || []).concat(t.uid); const r = pick([['zap', 1], ['slowed', 1], ['inked', 2]]); addStatus(st, t, r[0], r[1]); if (b) t.mods.push({ stat: 'sdef', mult: 0.9, turns: 2 }); }); }); break;
+      default: break;
+    }
+  }
 }
 
 function cleanup(st) {
