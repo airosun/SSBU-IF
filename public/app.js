@@ -26,7 +26,7 @@ const STATUS_SHORT = { burn: 'Burn', poison: 'Psn', bleed: 'Bleed', zap: 'Zap', 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms * speed));
 
 function initials(n) { return n.split(/\s+/).map((w) => w[0]).join('').slice(0, 2); }
-function portrait(f) { return `<div class="portrait"><img src="images/${f.art}.png" alt="" onerror="this.remove()"><span>${initials(f.name)}</span></div>`; }
+function portrait(f) { return `<div class="portrait"><img src="images/${f.art}.png" alt="" onerror="this.remove()"></div>`; }
 function show(id) { document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id)); }
 let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
@@ -50,6 +50,9 @@ const leave = () => { socket.emit('leave'); sessionStorage.removeItem('ssbuif-ro
 $('#btnLeave').onclick = leave;
 $('#btnQuit').onclick = () => { if (confirm('Leave this battle?')) leave(); };
 $('#btnSpeed').textContent = speed < 1 ? '2x' : '1x';
+$('#btnTypes').onclick = () => $('#types').classList.add('open');
+$('#btnTypesClose').onclick = () => $('#types').classList.remove('open');
+$('#types').onclick = (e) => { if (e.target.id === 'types') $('#types').classList.remove('open'); };
 $('#btnSpeed').onclick = () => { speed = speed < 1 ? 1 : 0.5; localStorage.setItem('ssbuif-speed', speed); $('#btnSpeed').textContent = speed < 1 ? '2x' : '1x'; };
 
 socket.on('fail', (m) => { toast(m); if (m === 'Room not found.') sessionStorage.removeItem('ssbuif-room'); if (plan && !playing) render(); });
@@ -135,25 +138,32 @@ const has = (u, s) => ((u.statuses || {})[s] || 0) > 0;
 const isMyTurn = () => view && view.phase === 'plan' && view.active === you && !playing;
 const canPlan = () => isMyTurn() && !!plan && !plan.locked;
 const slotsOf = (sideIdx) => (sideIdx === you && plan && isMyTurn() ? plan.slots : sideOf(sideIdx).slots);
+const stacksOf = (sideIdx) => (sideIdx === you && plan && isMyTurn() ? plan.stacks : sideOf(sideIdx).stacks || {});
+const leaderOfUid = (sideIdx, uid) => { for (const [b, ps] of Object.entries(stacksOf(sideIdx))) if (ps.includes(uid)) return b; return null; };
 const benchOf = (sideIdx) => (sideIdx === you && plan && isMyTurn() ? plan.bench : sideOf(sideIdx).bench);
-const colIn = (sideIdx, uid) => slotsOf(sideIdx).indexOf(uid);
+const colIn = (sideIdx, uid) => { const i = slotsOf(sideIdx).indexOf(uid); if (i >= 0) return i; const l = leaderOfUid(sideIdx, uid); return l ? slotsOf(sideIdx).indexOf(l) : -1; };
 function enemyAt(col) { if (col < 0 || col > 4) return null; const s = sideOf(1 - you); const uid = s.slots[col]; return uid && !s.units[uid].ko ? s.units[uid] : null; }
 
 function resetPlan() {
   plan = null; sel = null; mode = null;
   if (!view || view.phase !== 'plan' || view.active !== you) return;
   const s = sideOf(you);
-  plan = { ops: [], actions: {}, slots: s.slots.slice(), bench: s.bench.slice(), swapped: false, locked: false };
+  plan = { ops: [], actions: {}, slots: s.slots.slice(), bench: s.bench.slice(), stacks: JSON.parse(JSON.stringify(s.stacks || {})), swapped: false, locked: false };
 }
-function actionOf(uid) { return (plan && plan.actions[uid]) || { type: 'attack' }; }
+function actionOf(uid) { if (plan && leaderOfUid(you, uid)) return { type: 'combo' }; return (plan && plan.actions[uid]) || { type: 'attack' }; }
 function patternFor(u, sideIdx) {
   const f = DATA.fighters[u.fid];
+  const lead = leaderOfUid(sideIdx, u.uid);
+  if (lead) {
+    const lu = sideOf(sideIdx).units[lead];
+    const lp = patternFor(lu, sideIdx);
+    return lp.none ? pattern(DATA.fighters[lu.fid], lu, { type: 'attack' }) : lp;
+  }
   if (sideIdx !== you || !plan || !isMyTurn()) return pattern(f, u, { type: 'attack' });
   const act = actionOf(u.uid);
   const ctx = {};
   const across = enemyAt(colIn(you, u.uid));
   if (across) ctx.copied = DATA.fighters[across.fid];
-  if (act.type === 'combo') { const base = sideOf(you).units[act.base]; ctx.base = base ? patternFor(base, you) : null; }
   return pattern(f, u, act, ctx);
 }
 const plannedFs = () => (plan ? Object.values(plan.actions).filter((a) => a.type === 'final').length : 0);
@@ -188,7 +198,6 @@ function cardHTML(u, sideIdx) {
     const a = actionOf(u.uid);
     if (a.type === 'skill') tag = `<span class="atag ${f.skill.kind === 'Support' ? 'support' : 'skill'}">${esc(f.skill.name)}${a.choice ? ' · ' + esc(a.choice) : ''}</span>`;
     else if (a.type === 'final') tag = '<span class="atag final">FINAL SMASH</span>';
-    else if (a.type === 'combo') { const b = sideOf(you).units[a.base]; tag = `<span class="atag combo">combo → ${b ? esc(DATA.fighters[b.fid].name) : '?'}</span>`; }
   }
   const cd = u.cd > 0 ? `<span class="badge">CD ${u.cd}</span>` : '<span class="badge ready">SKILL</span>';
   const ast = u.aid ? `<span class="badge ast">${DATA.assists[u.aid].series === f.series ? '★' : 'A'}</span>` : '';
@@ -207,6 +216,14 @@ function cardHTML(u, sideIdx) {
   </div>`;
 }
 
+function miniHTML(u, k) {
+  if (!u) return '';
+  const f = DATA.fighters[u.fid];
+  const hpPct = Math.max(0, u.hp / u.maxHp * 100);
+  const sts = Object.entries(u.statuses || {}).filter(([, n]) => n > 0).map(([s]) => STATUS_SHORT[s] || s).slice(0, 2).join(' ');
+  return `<div class="mcard pos${k} ${u.ko ? 'ko' : ''} ${u.uid === sel ? 'selected' : ''}" data-uid="${u.uid}">${portrait(f)}<div class="mnm"><i class="tdot t-${f.type}"></i>${esc(f.name)}</div><div class="bar2 hp ${hpPct < 25 ? 'low' : hpPct < 55 ? 'mid' : ''}"><i style="width:${hpPct}%"></i></div>${sts ? `<div class="msts">${esc(sts)}</div>` : ''}</div>`;
+}
+
 function render() {
   if (!view || !DATA) return;
   const me = sideOf(you), en = sideOf(1 - you);
@@ -223,15 +240,17 @@ function render() {
   if (sel && canPlan() && colIn(you, sel) >= 0) {
     const act = actionOf(sel);
     const pat = patternFor(me.units[sel], you);
-    const c = colIn(you, act.type === 'combo' ? act.base : sel);
-    if (pat.all) tgts = en.slots.filter(Boolean).map((uid) => ({ uid, dir: null }));
-    else for (const a of pat.arrows) { const t = enemyAt(c + OFF[a]); if (t) tgts.push({ uid: t.uid, dir: { F: 'Front', L: 'Right', R: 'Left' }[a] }); }
+    const c = colIn(you, sel);
+    const inSlot = (col) => { const t = enemyAt(col); return t ? [t.uid, ...((en.stacks || {})[t.uid] || [])] : []; };
+    if (pat.all) for (let k = 0; k < 5; k++) tgts.push(...inSlot(k).map((uid) => ({ uid, dir: null })));
+    else for (const a of pat.arrows) tgts.push(...inSlot(c + OFF[a]).map((uid) => ({ uid, dir: { F: 'Front', L: 'Right', R: 'Left' }[a] })));
   }
 
   const row = (sideIdx) => slotsOf(sideIdx).map((uid, c) => {
     const u = uid ? sideOf(sideIdx).units[uid] : null;
     const moveable = sideIdx === you && mode === 'move' ? 'moveable' : '';
-    return `<div class="slot ${u ? '' : 'empty'} ${moveable}" data-col="${c}">${u ? cardHTML(u, sideIdx) : ''}</div>`;
+    const minis = u ? (stacksOf(sideIdx)[uid] || []).map((pid, k) => miniHTML(sideOf(sideIdx).units[pid], k)).join('') : '';
+    return `<div class="slot ${u ? '' : 'empty'} ${moveable} ${minis ? 'stacked' : ''}" data-col="${c}">${u ? cardHTML(u, sideIdx) : ''}${minis}</div>`;
   }).join('');
   $('#enemyRow').innerHTML = row(1 - you);
   $('#myRow').innerHTML = row(you);
@@ -240,7 +259,7 @@ function render() {
     if (mode === 'combo' && el.dataset.uid !== sel) el.classList.add('moveable');
   });
   for (const t of tgts) {
-    const el = document.querySelector(`#enemyRow .card[data-uid="${t.uid}"]`);
+    const el = document.querySelector(`#enemyRow [data-uid="${t.uid}"]`);
     if (!el) continue;
     el.classList.add('targeted');
     const u = en.units[t.uid];
@@ -257,6 +276,8 @@ function render() {
   $('#enemyBench').innerHTML = benchHTML(1 - you);
   $('#myBench').innerHTML = benchHTML(you);
   $('#myRow').querySelectorAll('.slot').forEach((s) => s.onclick = () => onMySlot(+s.dataset.col));
+  $('#myRow').querySelectorAll('.mcard').forEach((m) => m.onclick = (ev) => { ev.stopPropagation(); inspect = null; sel = sel === m.dataset.uid ? null : m.dataset.uid; mode = null; render(); });
+  $('#enemyRow').querySelectorAll('.mcard').forEach((m) => m.onclick = (ev) => { ev.stopPropagation(); inspect = m.dataset.uid; sel = null; mode = null; render(); });
   $('#enemyRow').querySelectorAll('.slot').forEach((s) => s.onclick = () => { const uid = sideOf(1 - you).slots[+s.dataset.col]; if (uid) { inspect = uid; sel = null; mode = null; render(); } });
   $('#myBench').querySelectorAll('[data-bench]').forEach((b) => b.onclick = () => onBench(b.dataset.bench));
   $('#enemyBench').querySelectorAll('[data-bench]').forEach((b) => b.onclick = () => { inspect = b.dataset.bench; sel = null; render(); });
@@ -279,23 +300,29 @@ function renderPanel() {
   const onField = colIn(u.side, u.uid) >= 0;
   const stTxt = Object.entries(u.statuses || {}).filter(([, n]) => n > 0).map(([s, n]) => `${DATA.statuses[s] ? DATA.statuses[s].name : s} (${n})`).join(', ');
   let html = `<h3><i class="tdot t-${f.type}"></i>${esc(f.name)} <span class="muted" style="font-size:12px;font-weight:400">${f.type} · ${f.dmg === 'Phys' ? 'Physical' : 'Special'} · weak ${f.weak}</span></h3>`;
-  if (u.side === you && canPlan() && onField && !u.ko) {
+  const leadUid = u.side === you ? leaderOfUid(you, u.uid) : null;
+  if (u.side === you && canPlan() && leadUid && !u.ko) {
+    const lf = DATA.fighters[me.units[leadUid].fid];
+    html += `<div class="row2" style="grid-template-columns:1fr"><button data-a="disband" class="${mode === 'disband' ? 'on' : ''}">${mode === 'disband' ? 'Tap an empty lane…' : 'Disband combo'}</button></div>
+      <p class="note">In a Team Combo with ${esc(lf.name)}: attacks right after it, along its arrows, every turn until disbanded. Enemy hits on that lane hit both.</p>`;
+  } else if (u.side === you && canPlan() && onField && !u.ko) {
     const act = actionOf(u.uid);
+    const leading = (plan.stacks[u.uid] || []).length;
     const avail = me.meter - plannedFs() * 100 + (act.type === 'final' ? 100 : 0);
     const fsOk = u.fsCd === 0 && avail >= 100;
     html += `<div class="seg">
       <button data-act="attack" class="${act.type === 'attack' && mode !== 'combo' ? 'on' : ''}">Attack</button>
       <button data-act="skill" class="${act.type === 'skill' ? 'on' : ''}" ${u.cd === 0 ? '' : 'disabled'}>${u.cd ? `Skill (CD ${u.cd})` : 'Skill'}</button>
       <button data-act="final" class="fs ${act.type === 'final' ? 'on' : ''}" ${fsOk ? '' : 'disabled'}>${u.fsCd ? 'FS (cooldown)' : 'Final Smash'}</button>
-      <button data-act="combo" class="${act.type === 'combo' || mode === 'combo' ? 'on' : ''}">${mode === 'combo' ? 'Tap leader' : 'Combo'}</button>
+      <button data-act="combo" class="${mode === 'combo' ? 'on' : ''}" ${leading ? 'disabled' : ''}>${mode === 'combo' ? 'Tap leader' : 'Combo'}</button>
     </div>
     <div class="row2">
       <button data-a="move" class="${mode === 'move' ? 'on' : ''}" ${has(u, 'freeze') ? 'disabled' : ''}>${mode === 'move' ? 'Tap a lane…' : 'Move'}</button>
-      <button data-a="swap" class="${mode === 'swap' ? 'on' : ''}" ${me.swapCd || plan.swapped || !plan.bench.some((b) => me.units[b] && !me.units[b].ko) ? 'disabled' : ''}>${mode === 'swap' ? 'Tap a bench fighter…' : me.swapCd ? `Swap (CD ${me.swapCd})` : 'Swap with bench'}</button>
+      <button data-a="swap" class="${mode === 'swap' ? 'on' : ''}" ${me.swapCd || plan.swapped || leading || !plan.bench.some((b) => me.units[b] && !me.units[b].ko) ? 'disabled' : ''}>${mode === 'swap' ? 'Tap a bench fighter…' : me.swapCd ? `Swap (CD ${me.swapCd})` : 'Swap with bench'}</button>
     </div>`;
     if (act.type === 'skill' && f.skill.choices) html += `<div class="row2" style="grid-template-columns:repeat(${f.skill.choices.length},1fr)">${f.skill.choices.map((c) => `<button data-choice="${c}" class="${act.choice === c ? 'on' : ''}">${c}</button>`).join('')}</div>`;
     const pat = patternFor(u, you);
-    const note = act.type === 'combo' ? 'Attacks right after its leader, along the leader\'s arrows.' : pat.none ? (act.type === 'skill' ? 'Support skill — no attack this turn.' : 'No attack this turn.') : pat.all ? 'Hits every enemy.' : '';
+    const note = leading ? `Leading a Team Combo with ${leading} partner${leading > 1 ? 's' : ''}.${pat.none ? ' Partners still attack along its normal arrows.' : ''}` : pat.none ? (act.type === 'skill' ? 'Support skill — no attack this turn.' : 'No attack this turn.') : pat.all ? 'Hits every enemy.' : '';
     if (note) html += `<p class="note">${note}</p>`;
   }
   html += `<p><b>${esc(f.skill.name)}</b> <span class="muted">${f.skill.kind} · CD ${f.skill.cd}${u.cd ? ` · ready in ${u.cd}` : ' · ready'}</span> — ${esc(f.skill.text)}</p>`;
@@ -315,8 +342,6 @@ function setAction(u, type) {
   if (type === 'attack') delete plan.actions[u.uid];
   else if (type === 'skill') plan.actions[u.uid] = { type: 'skill', choice: f.skill.choices ? f.skill.choices[0] : null };
   else if (type === 'final') plan.actions[u.uid] = { type: 'final' };
-  const leads = type === 'attack' || (type === 'skill' && f.skill.kind === 'Attack');
-  if (!leads) for (const [k, a] of Object.entries(plan.actions)) if (a.type === 'combo' && a.base === u.uid) delete plan.actions[k];
   render();
 }
 
@@ -324,26 +349,37 @@ function onMySlot(col) {
   inspect = null;
   if (!canPlan()) { sel = slotsOf(you)[col] || null; return render(); }
   const uid = plan.slots[col];
+  if (mode === 'disband' && sel) { if (uid) return toast('Pick an empty lane.'); planDisband(sel, col); mode = null; return render(); }
   if (mode === 'move' && sel) { planMove(sel, col); mode = null; return render(); }
   if (mode === 'combo' && sel && uid && uid !== sel) { planCombo(sel, uid); mode = null; return render(); }
-  if (!uid) { if (sel) planMove(sel, col); mode = null; return render(); }
+  if (!uid) { if (sel && !leaderOfUid(you, sel)) planMove(sel, col); else if (sel) toast('Disband the combo first.'); mode = null; return render(); }
   sel = sel === uid ? null : uid; mode = null;
   render();
 }
 function onBench(uid) {
   if (mode === 'swap' && sel && canPlan()) {
+    if (leaderOfUid(you, sel) || (plan.stacks[sel] || []).length) { mode = null; toast('Disband the combo first.'); return render(); }
     const c = plan.slots.indexOf(sel);
     plan.slots[c] = uid;
     plan.bench = plan.bench.map((b) => (b === uid ? sel : b));
     plan.ops.push({ type: 'swap', uid: sel, benchUid: uid });
     plan.swapped = true;
-    for (const [k, a] of Object.entries(plan.actions)) if (k === sel || a.base === sel) delete plan.actions[k];
+    delete plan.actions[sel];
     sel = uid; mode = null;
   } else { inspect = uid; sel = null; }
   render();
 }
+function planDisband(uid, col) {
+  const lead = leaderOfUid(you, uid);
+  if (!lead) return;
+  plan.stacks[lead] = plan.stacks[lead].filter((x) => x !== uid);
+  if (!plan.stacks[lead].length) delete plan.stacks[lead];
+  plan.slots[col] = uid;
+  plan.ops.push({ type: 'disband', uid, col });
+}
 function planMove(uid, col) {
   const me = sideOf(you), u = me.units[uid];
+  if (leaderOfUid(you, uid)) return toast('Disband the combo first.');
   if (has(u, 'freeze')) return toast(`${DATA.fighters[u.fid].name} is Frozen and can't move.`);
   const from = plan.slots.indexOf(uid);
   if (from === col) return;
@@ -353,17 +389,21 @@ function planMove(uid, col) {
   plan.ops.push({ type: 'move', uid, col });
 }
 function planCombo(uid, baseUid) {
-  const base = sideOf(you).units[baseUid], bf = DATA.fighters[base.fid];
+  const me = sideOf(you), u = me.units[uid];
+  if (leaderOfUid(you, baseUid)) return toast('Pick the fighter leading that lane.');
+  const base = me.units[baseUid], bf = DATA.fighters[base.fid];
   const cap = bf.arrows.length === 1 ? 2 : bf.arrows.length === 2 ? 1 : 0;
   if (!cap) return toast('3-arrow fighters can only join a combo, not lead one.');
-  const ba = actionOf(baseUid);
-  if (!(ba.type === 'attack' || (ba.type === 'skill' && bf.skill.kind === 'Attack'))) return toast(`${bf.name} must be attacking to lead a combo.`);
-  if (Object.values(plan.actions).some((a) => a.type === 'combo' && a.base === uid)) return toast('A combo leader can\'t join another combo.');
-  const count = Object.entries(plan.actions).filter(([k, a]) => a.type === 'combo' && a.base === baseUid && k !== uid).length;
-  if (count >= cap) return toast(`${bf.name} can only take ${cap} partner${cap > 1 ? 's' : ''}.`);
-  plan.actions[uid] = { type: 'combo', base: baseUid };
+  if ((plan.stacks[uid] || []).length) return toast('A combo leader can\'t join another combo.');
+  if (has(u, 'freeze')) return toast(`${DATA.fighters[u.fid].name} is Frozen and can't move.`);
+  const cur = plan.stacks[baseUid] || [];
+  if (cur.length >= cap) return toast(`${bf.name} can only take ${cap} partner${cap > 1 ? 's' : ''}.`);
+  plan.slots[plan.slots.indexOf(uid)] = null;
+  plan.stacks[baseUid] = [...cur, uid];
+  delete plan.actions[uid];
+  plan.ops.push({ type: 'join', uid, base: baseUid });
+  sel = uid;
 }
-
 $('#btnEnd').onclick = () => {
   if (!canPlan()) return;
   socket.emit('lock', { ops: plan.ops, actions: plan.actions });
@@ -389,7 +429,7 @@ function applySnap(snap) {
   view.turn = snap.turn; view.active = snap.active; view.wave = snap.wave;
   snap.sides.forEach((s, i) => { view.sides[i] = { ...view.sides[i], ...s }; });
 }
-const cardEl = (uid) => document.querySelector(`.card[data-uid="${uid}"]`);
+const cardEl = (uid) => document.querySelector(`.card[data-uid="${uid}"], .mcard[data-uid="${uid}"]`);
 function centerOf(el) { const r = el.getBoundingClientRect(), fr = $('#field').getBoundingClientRect(); return { x: r.left - fr.left + r.width / 2, y: r.top - fr.top + r.height / 2 }; }
 function fxAt(el, kind) {
   if (!el) return;
@@ -461,11 +501,11 @@ async function playStep(step) {
   if (step.kind === 'wave') { applySnap(step.snap); render(); turnBanner(step.label.toUpperCase(), true); await wait(1300); return; }
   if (step.kind === 'move') {
     const before = {};
-    document.querySelectorAll('.card').forEach((el) => { before[el.dataset.uid] = el.getBoundingClientRect(); });
+    document.querySelectorAll('.card, .mcard').forEach((el) => { before[el.dataset.uid] = el.getBoundingClientRect(); });
     applySnap(step.snap); render();
     caption(step.label, step.side);
     let movedAny = false;
-    document.querySelectorAll('.card').forEach((el) => {
+    document.querySelectorAll('.card, .mcard').forEach((el) => {
       const b = before[el.dataset.uid];
       if (!b) { el.animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'none' }], { duration: 450 * speed }); movedAny = true; return; }
       const a = el.getBoundingClientRect();
@@ -480,7 +520,7 @@ async function playStep(step) {
   if (step.kind === 'final' && !step.small && actorU) {
     const f = DATA.fighters[actorU.fid];
     const o = $('#fsOverlay');
-    o.innerHTML = `<div class="fsWrap"><div class="fsPort" style="animation-duration:${1.9 * speed}s"><img src="images/${f.art}.png" alt="" onerror="this.remove()"><span>${initials(f.name)}</span></div><div class="fsTitle">FINAL SMASH</div><div class="fsName">${esc(step.label)}</div><div class="fsWho">${esc(f.name)}</div></div>`;
+    o.innerHTML = `<div class="fsWrap"><div class="fsPort" style="animation-duration:${1.9 * speed}s"><img src="images/${f.art}.png" alt="" onerror="this.remove()"></div><div class="fsTitle">FINAL SMASH</div><div class="fsName">${esc(step.label)}</div><div class="fsWho">${esc(f.name)}</div></div>`;
     o.classList.add('open');
     await wait(1900);
     o.classList.remove('open');

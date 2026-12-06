@@ -227,3 +227,27 @@ input, select { background: var(--bg2); border: 1px solid var(--line); border-ra
 .turnBanner { position: fixed; left: 0; right: 0; top: 42%; text-align: center; z-index: 26; pointer-events: none; font-size: 28px; font-weight: 900; letter-spacing: 2px; padding: 12px 0; background: linear-gradient(90deg, transparent, rgba(10, 12, 22, .95) 20%, rgba(10, 12, 22, .95) 80%, transparent); animation: tb 1s ease-out forwards; }
 .turnBanner.mine { color: var(--accent); } .turnBanner.enemy { color: #ff8fa6; }
 @keyframes tb { 0% { transform: scaleY(0); } 15% { transform: scaleY(1); } 85% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ---- v0.3: combo stacks, types chart ---- */
+.slot.stacked .card { opacity: 1; }
+.mcard { position: absolute; top: 6px; width: 46%; z-index: 3; background: rgba(13, 15, 26, .95); border: 2px solid #8bd3ff; border-radius: 8px; padding: 2px; display: flex; flex-direction: column; gap: 1px; cursor: pointer; box-shadow: 0 3px 10px rgba(0, 0, 0, .6); transition: transform .3s; }
+.mcard.pos0 { left: 4px; } .mcard.pos1 { right: 4px; }
+.mcard .portrait { border-radius: 5px; aspect-ratio: 1.2; }
+.mcard .mnm { font-size: 8px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 2px; }
+.mcard .mnm .tdot { width: 6px; height: 6px; }
+.mcard .bar2 { height: 3px; }
+.mcard .msts { font-size: 7px; color: #ffb3d1; text-transform: uppercase; font-weight: 700; text-align: center; }
+.mcard.selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(255, 204, 51, .4); }
+.mcard.targeted { border-color: var(--accent2); }
+.mcard.weakhit { box-shadow: 0 0 0 2px var(--accent2), 0 0 12px rgba(255, 77, 109, .6); }
+.mcard.acting { box-shadow: 0 0 0 2px #fff, 0 0 14px rgba(255, 255, 255, .6); z-index: 5; }
+.mcard.hitfx { animation: hitshake .35s; }
+.mcard.ko { opacity: .3; }
+.mcard .float { font-size: 14px; top: 20%; }
+.lane.enemy .mcard { top: auto; bottom: 26px; }
+.typesheet { text-align: left; }
+.typechart { width: 100%; max-width: 340px; display: block; margin: 0 auto; }
+.typechart text { fill: #fff; font: 700 13px system-ui, sans-serif; }
+.typechart text.cap { fill: var(--muted); font-weight: 400; font-size: 11px; }
+.typelist { padding-left: 18px; font-size: 13px; }
+.typelist li { margin-bottom: 6px; }
