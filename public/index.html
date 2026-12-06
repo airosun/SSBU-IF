@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>SSBU IF</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <!-- HOME -->
+    <section id="home" class="screen active">
+      <div class="logo"><span class="l1">SSBU</span><span class="l2">IF</span></div>
+      <p class="tag">5 lanes · 3 fighters · aim your arrows</p>
+      <label class="field">Your name<input id="name" maxlength="16" placeholder="Player"></label>
+      <div class="stack">
+        <button id="btnCreate" class="big">Create PvP room</button>
+        <div class="row"><input id="joinCode" maxlength="4" placeholder="CODE"><button id="btnJoin">Join</button></div>
+        <div class="row pve">
+          <select id="difficulty">
+            <option value="easy">Easy</option>
+            <option value="normal" selected>Normal</option>
+            <option value="hard">Hard</option>
+          </select>
+          <button id="btnPve" class="big alt">Play vs CPU (3 waves)</button>
+        </div>
+        <button id="btnHow" class="ghost">How to play</button>
+      </div>
+    </section>
+
+    <!-- BUILDER -->
+    <section id="builder" class="screen">
+      <header class="bar">
+        <button class="ghost small" id="btnLeave">✕</button>
+        <div class="title">Build your team <span id="roomInfo"></span></div>
+        <button class="small" id="btnRandom">Random</button>
+      </header>
+      <div id="lobby" class="lobby"></div>
+      <div class="team" id="team"></div>
+      <div class="detail" id="fDetail"><p class="muted">Tap a fighter to see their kit. Your first 3 picks start on the field; picks 4–6 wait on the bench.</p></div>
+      <div class="grid" id="fGrid"></div>
+      <footer class="bar bottom"><button id="btnReady" class="big">Ready</button></footer>
+    </section>
+
+    <!-- BATTLE -->
+    <section id="battle" class="screen">
+      <header class="bar">
+        <button class="ghost small" id="btnQuit">✕</button>
+        <div class="title" id="turnInfo"></div>
+        <button class="ghost small" id="btnLog">Log</button>
+      </header>
+      <div class="sideName enemy" id="enemyName"></div>
+      <div class="bench enemy" id="enemyBench"></div>
+      <div class="lane enemy" id="enemyRow"></div>
+      <div class="lanenums"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div>
+      <div class="lane me" id="myRow"></div>
+      <div class="bench me" id="myBench"></div>
+      <div class="sideName me" id="myName"></div>
+      <div class="panel" id="panel"></div>
+      <div class="ticker" id="ticker"></div>
+      <footer class="bar bottom"><button id="btnEnd" class="big">Attack! (end turn)</button></footer>
+      <div class="drawer" id="logDrawer"><div class="drawer-head">Battle log <button class="ghost small" id="btnLogClose">✕</button></div><div id="logList"></div></div>
+      <div class="overlay" id="result"></div>
+    </section>
+
+    <div class="overlay" id="how">
+      <div class="sheet">
+        <h2>How to play</h2>
+        <ol>
+          <li><b>Field:</b> each side has 5 lanes. 3 fighters start on the field and up to 3 wait on the bench.</li>
+          <li><b>Your turn:</b> move fighters to any lane, use skills, Final Smashes and Assist Trophies, set up Team Combos — then press <b>Attack!</b></li>
+          <li><b>Attacks</b> go lane 1 → 5. Each fighter hits along its arrows: ↑ the enemy across, ↖ ↗ the enemy one lane over.</li>
+          <li><b>Shield Break:</b> every fighter has a weak side (the glowing edge). Hits on it lower the break pips; at 0 the fighter is dizzy for a turn and takes extra damage. A ↗ arrow lands on the target's left side, ↖ on its right side.</li>
+          <li><b>Types:</b> Attack beats Grab, Grab beats Shield, Shield beats Attack. Light and Dark hit each other hard.</li>
+          <li><b>Smash Meter</b> fills as you hit and get hit. At 100% fire your Final Smash (you can bank up to 300%).</li>
+          <li><b>Team Combo:</b> a fighter with 1 arrow can take 2 partners, 2 arrows can take 1. Partners attack along the base's arrows with its type.</li>
+          <li><b>Swap</b> a field fighter with a bench fighter (5-turn cooldown). KO'd fighters are replaced from the bench automatically.</li>
+          <li><b>Assist Trophies</b> boost stats and add an effect; on a fighter from the same series they get a ★ bonus.</li>
+        </ol>
+        <button class="big" id="btnHowClose">Got it</button>
+      </div>
+    </div>
+    <div class="toast" id="toast"></div>
+  </div>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
