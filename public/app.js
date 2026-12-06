@@ -27,6 +27,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * speed));
 
 function initials(n) { return n.split(/\s+/).map((w) => w[0]).join('').slice(0, 2); }
 function portrait(f) { return `<div class="portrait"><img src="images/${f.art}.png" alt="" onerror="this.remove()"></div>`; }
+function spiritIcon(a) { return `<span class="sicon t-${a.type}"><img src="images/spirits/${a.art}.png" alt="" onerror="this.remove()"></span>`; }
 function show(id) { document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id)); }
 let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
@@ -90,7 +91,7 @@ function renderBuilder() {
     const a = t.aid && DATA.assists[t.aid];
     html += `<div class="tslot filled"><button class="x" data-rm="${i}">✕</button><span class="lbl">${lbl}</span>
       <span class="nm" data-focus="${f.id}"><i class="tdot t-${f.type}"></i>${esc(f.name)}</span>
-      <select data-ast="${i}">${opts}</select>${a ? `<span class="star"><i class="tdot t-${a.type}"></i> ${a.series === f.series ? '★ series' : ''}${a.series === f.series && a.type === f.type ? ' · ' : ''}${a.type === f.type ? '◆ type +50% stats' : ''}${a.series !== f.series && a.type !== f.type ? esc(a.trigger) : ''}</span>` : ''}</div>`;
+      <select data-ast="${i}">${opts}</select>${a ? `<span class="star">${spiritIcon(a)} ${a.series === f.series ? '★ series' : ''}${a.series === f.series && a.type === f.type ? ' · ' : ''}${a.type === f.type ? '◆ type +50% stats' : ''}${a.series !== f.series && a.type !== f.type ? esc(a.trigger) : ''}</span>` : ''}</div>`;
   }
   $('#team').innerHTML = html;
   $('#team').querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => { team.splice(+b.dataset.rm, 1); saveTeam(); renderBuilder(); });
@@ -328,7 +329,7 @@ function renderPanel() {
   }
   html += `<p><b>${esc(f.skill.name)}</b> <span class="muted">${f.skill.kind} · CD ${f.skill.cd}${u.cd ? ` · ready in ${u.cd}` : ' · ready'}</span> — ${esc(f.skill.text)}</p>`;
   html += `<p><b>${esc(f.final.name)}</b> <span class="muted">${u.fsCd ? 'cooling down' : '100% meter'}</span> — ${esc(f.final.text)}</p>`;
-  if (a) html += `<p><b>${esc(a.name)}</b> <span class="muted">Spirit · <i class="tdot t-${a.type}"></i> ${a.type} · ${esc(a.trigger)}</span> — ${esc(a.effectText)} ${a.series === f.series ? `<span style="color:var(--accent)">★ ${esc(a.bonus)}</span>` : `<span class="muted">(★ ${esc(a.series)} fighters: ${esc(a.bonus)})</span>`}${a.type === f.type ? ' <span style="color:#9fe7ff">◆ Same type: +50% stat boost.</span>' : ''}</p>`;
+  if (a) html += `<p>${spiritIcon(a)} <b>${esc(a.name)}</b> <span class="muted">Spirit · <i class="tdot t-${a.type}"></i> ${a.type} · ${esc(a.trigger)}</span> — ${esc(a.effectText)} ${a.series === f.series ? `<span style="color:var(--accent)">★ ${esc(a.bonus)}</span>` : `<span class="muted">(★ ${esc(a.series)} fighters: ${esc(a.bonus)})</span>`}${a.type === f.type ? ' <span style="color:#9fe7ff">◆ Same type: +50% stat boost.</span>' : ''}</p>`;
   html += `<p class="muted">HP ${u.hp}/${u.maxHp} · Break ${u.breakCount}/${f.break}${stTxt ? ' · ' + esc(stTxt) : ''}</p>`;
   p.innerHTML = html;
   p.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => setAction(u, b.dataset.act));
