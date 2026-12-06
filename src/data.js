@@ -222,7 +222,8 @@ const FINALS = {
 };
 
 // id: [name, series, trigger, effect, bonus, hp, patk, pdef, satk, sdef, active?]
-const ASSISTS = {
+// Effect templates (ids are used by the engine). Text: [name, series, trigger, effect, bonus, hp, patk, pdef, satk, sdef]
+const EFFECTS = {
   chainChomp: ['Chain Chomp', 'Mario', 'Start of your turn', 'Bites the enemy across for light physical damage.', 'The bite also lowers the target\'s break count by 1.', 5, 10, 5, 0, 0],
   thwomp: ['Thwomp', 'Mario', 'An enemy moves into the slot across', 'That enemy takes physical damage equal to 10% of its max HP.', 'The enemy is also Stunned.', 10, 0, 10, 0, 0],
   hammerBro: ['Hammer Bro', 'Mario', 'This fighter\'s front attack', 'The enemies beside the target take 25% splash damage.', 'Splash rises to 40%.', 5, 10, 0, 5, 0],
@@ -284,6 +285,71 @@ const ASSISTS = {
   zero: ['Zero', 'Mega Man', 'After this fighter attacks', 'Z-Saber slash on the enemy across for physical damage.', 'The slash deals half again as much.', 5, 15, 0, 0, 0],
 };
 
+// Spirits: [name, series, type, effect id, trigger?, effect text?, bonus text?]
+// Stat boosts come from the effect template; a Spirit whose type matches its fighter gives +50% of that boost.
+const SPIRITS = {
+  toad: ['Toad', 'Mario', 'Shield', 'guile', 'First hit on this fighter every 3 turns', 'Blocks that hit completely.', 'After blocking, counters with Special damage.'],
+  captainToad: ['Captain Toad', 'Mario', 'Shield', 'nintendog', 'Every attack on this fighter', 'Ducks behind his pack: 25% chance the attack misses.', 'Miss chance rises to 35%.'],
+  boo: ['Boo', 'Mario', 'Dark', 'nightmare', 'Start of the battle', 'Spooks the enemy: every enemy deals 20% less damage for 2 turns.', 'Enemies deal 30% less instead.'],
+  kamek: ['Kamek', 'Mario', 'Dark', 'isaac', 'Start of your turn', 'Magic shoves the enemy across one lane to the left (swapping with whatever is there).', 'The shoved enemy is also Zapped.'],
+  chainChomp: ['Chain Chomp', 'Mario', 'Attack', 'chainChomp'],
+  waluigi: ['Waluigi', 'Mario', 'Grab', 'waluigi'],
+  egadd: ['Professor E. Gadd', 'Mario', 'Light', 'arcadeBunny', 'First time this fighter uses its skill', 'The Poltergust grabs the enemy with the lowest HP and Stuns it.', 'The grabbed enemy also loses 10% of its max HP.'],
+  petey: ['Petey Piranha', 'Mario', 'Attack', 'wright', 'Start of your 2nd turn', 'A ground pound hits every enemy for physical damage.', 'The ground pound hits half again as hard.'],
+  cranky: ['Cranky Kong', 'Donkey Kong', 'Grab', 'nikki', 'First time this fighter uses its skill', 'This fighter and the allies beside it take 30% less damage until your next turn.', 'The cut rises to 40%.'],
+  funky: ['Funky Kong', 'Donkey Kong', 'Grab', 'sheriff', 'Start of your turn', 'Fires on the enemies across and on both sides for light Special damage.', 'The shots hit half again as hard.'],
+  dixie: ['Dixie Kong', 'Donkey Kong', 'Attack', 'hammerBro', 'This fighter\'s front attack', 'Ponytail spin: the enemies beside the target take 25% splash damage.', 'Splash rises to 40%.'],
+  impa: ['Impa', 'Zelda', 'Shield', 'takamaru', 'First time this fighter uses its skill', 'Throws knives at every enemy for light physical damage.', 'The knives hit half again as hard.'],
+  midna: ['Midna', 'Zelda', 'Dark', 'midna'],
+  skullKid: ['Skull Kid', 'Zelda', 'Dark', 'skullKid'],
+  fi: ['Fi', 'Zelda', 'Light', 'sukapon', 'This fighter\'s hits', '25% chance to Stun.', 'Stun chance rises to 35%.'],
+  metroid: ['Metroid', 'Metroid', 'Grab', 'metroid'],
+  motherBrain: ['Mother Brain', 'Metroid', 'Dark', 'motherBrain'],
+  kraid: ['Kraid', 'Metroid', 'Grab', 'ghirahim', 'This fighter\'s attacks', 'Belly spikes: targets get Bleed.', 'Bleed lasts 1 extra turn.'],
+  lyn: ['Lyn', 'Fire Emblem', 'Attack', 'lyn'],
+  tiki: ['Tiki', 'Fire Emblem', 'Shield', 'tiki'],
+  blackKnight: ['Black Knight', 'Fire Emblem', 'Shield', 'blackKnight'],
+  hector: ['Hector', 'Fire Emblem', 'Attack', 'dillon', 'First hit on this fighter each enemy turn', 'Takes 40% less damage.', 'Takes 50% less instead.'],
+  camilla: ['Camilla', 'Fire Emblem', 'Dark', 'alucard', 'This fighter\'s hits', 'Heals this fighter for 20% of the damage dealt.', 'Healing rises to 30%.'],
+  mew: ['Mew', 'Pokémon', 'Light', 'rodin', 'First time this fighter uses its skill', 'This fighter gets +30% P.Atk and S.Atk for 3 turns.', 'The boost rises to +50%.'],
+  snorlax: ['Snorlax', 'Pokémon', 'Grab', 'thwomp', 'An enemy moves into the lane across', 'Body Slam: that enemy takes physical damage equal to 10% of its max HP.', 'The enemy is also Stunned.'],
+  gengar: ['Gengar', 'Pokémon', 'Dark', 'sable', 'Every attack on this fighter', 'Curse: 30% chance to Poison the attacker.', 'Chance rises to 45%.'],
+  gardevoir: ['Gardevoir', 'Pokémon', 'Light', 'grayFox', 'Every enemy turn', 'Reflect: bounces back the first Special attack aimed at this fighter.', 'Also strikes back at the first physical attacker for light damage.'],
+  eevee: ['Eevee', 'Pokémon', 'Light', 'riki'],
+  lugia: ['Lugia', 'Pokémon', 'Light', 'moon', 'Start of your 5th turn', 'Aeroblast: Special damage to every enemy equal to 20% of their max HP.', 'Fires on your 4th turn instead.'],
+  bandanaDee: ['Bandana Waddle Dee', 'Kirby', 'Grab', 'fliesHand', 'Start of your turn', 'Spear jab on the enemy across for light physical damage; 25% chance to Stun.', 'Stun chance rises to 50%.'],
+  magolor: ['Magolor', 'Kirby', 'Light', 'devil', 'Start of your 3rd turn', 'Opens a portal that shifts the whole enemy formation one lane to the right (lane 5 wraps to lane 1).', 'The shifted enemies are also Zapped.'],
+  knuckleJoe: ['Knuckle Joe', 'Kirby', 'Grab', 'knuckleJoe'],
+  krystal: ['Krystal', 'Star Fox', 'Light', 'krystal'],
+  andross: ['Andross', 'Star Fox', 'Dark', 'andross'],
+  paula: ['Paula', 'EarthBound', 'Light', 'rathalos', 'Start of your 1st turn', 'PK Fire Stuns the enemy across and Burns it.', 'The fire also deals Special damage.'],
+  jeff: ['Jeff', 'EarthBound', 'Light', 'jeff'],
+  mrSaturn: ['Mr. Saturn', 'EarthBound', 'Shield', 'colorTV', 'Start of your turn', 'Bonks a random enemy twice for light Special damage.', 'The bonks hit half again as hard.'],
+  shadow: ['Shadow', 'Sonic', 'Dark', 'shadow'],
+  tails: ['Tails', 'Sonic', 'Shield', 'springMan', 'This fighter\'s first attack each turn', 'Deals +30% to the enemy across.', 'The bonus rises to +45%.'],
+  knuckles: ['Knuckles', 'Sonic', 'Attack', 'knuckles'],
+  zero: ['Zero', 'Mega Man', 'Attack', 'zero'],
+  protoMan: ['Proto Man', 'Mega Man', 'Shield', 'wily', 'This fighter\'s attacks (30% chance)', 'Charged shot: causes Burn, Freeze or Zap at random.', 'Chance rises to 50%.'],
+  guile: ['Guile', 'Street Fighter', 'Attack', 'guile'],
+  chunLi: ['Chun-Li', 'Street Fighter', 'Attack', 'klaptrap', 'This fighter\'s first hit each turn', 'Lowers the target\'s break count by 1 extra.', 'The target also loses 10% P.Def for 2 turns.'],
+  riki: ['Riki', 'Xenoblade', 'Shield', 'riki'],
+  fiora: ['Fiora', 'Xenoblade', 'Attack', 'akira', 'This fighter\'s first hit each turn', 'Deals +20% damage.', 'The bonus rises to +35%.'],
+  louie: ['Louie', 'Pikmin', 'Shield', 'shovelKnight', 'This fighter KOs an enemy', 'Finds treasure: this fighter heals 25% of its max HP.', 'Healing rises to 40%.'],
+  snagret: ['Burrowing Snagret', 'Pikmin', 'Grab', 'snagret'],
+  phosphora: ['Phosphora', 'Kid Icarus', 'Light', 'phosphora'],
+  viridi: ['Viridi', 'Kid Icarus', 'Light', 'ashley', 'Start of your 2nd turn', 'Nature\'s wrath: every enemy gets a random status (Zap, Slowed or Inked).', 'Enemies also lose 10% S.Def for 2 turns.'],
+  rodin: ['Rodin', 'Bayonetta', 'Dark', 'rodin'],
+  springMan: ['Spring Man', 'ARMS', 'Attack', 'springMan'],
+  squid: ['Squid Sisters', 'Splatoon', 'Shield', 'squid'],
+  grayFox: ['Gray Fox', 'Metal Gear', 'Shield', 'grayFox'],
+  ashley: ['Ashley', 'Wario', 'Dark', 'ashley'],
+  tomNook: ['Tom Nook', 'Animal Crossing', 'Grab', 'vince', 'Start of your turn', 'Collects interest: the enemy with the most HP loses 5% of its max HP.', 'Interest rises to 8%.'],
+  kappn: ['Kapp\'n', 'Animal Crossing', 'Grab', 'kappn'],
+  goroh: ['Samurai Goroh', 'F-Zero', 'Attack', 'goroh'],
+  ghosts: ['Ghosts', 'Pac-Man', 'Grab', 'ghosts'],
+  alucard: ['Alucard', 'Castlevania', 'Dark', 'alucard'],
+};
+
 const STATUSES = {
   burn: ['Burn', 'Takes 5% max HP at the start of each of its turns.', 2],
   poison: ['Poison', 'Takes 8% max HP at the start of each of its turns.', 3],
@@ -308,12 +374,18 @@ for (const r of ROWS) {
   };
 }
 
-const assists = {};
-for (const [id, a] of Object.entries(ASSISTS)) {
-  assists[id] = { id, name: a[0], series: a[1], trigger: a[2], effect: a[3], bonus: a[4], hp: a[5], patk: a[6], pdef: a[7], satk: a[8], sdef: a[9] };
+const assists = {}; // Spirits (kept under the internal name "assists")
+for (const [id, sp] of Object.entries(SPIRITS)) {
+  const [name, series, type, effect, trigger, text, bonusText] = sp;
+  const e = EFFECTS[effect];
+  if (!e) throw new Error('Unknown effect ' + effect);
+  assists[id] = { id, name, series, type, effect, trigger: trigger || e[2], effect_text: text || e[3], bonus: bonusText || e[4], hp: e[5], patk: e[6], pdef: e[7], satk: e[8], sdef: e[9] };
+  assists[id].effectText = assists[id].effect_text;
+  delete assists[id].effect_text;
 }
+const TYPE_BONUS = 1.5; // a Spirit whose type matches its fighter gives +50% of its stat boost
 
 const statuses = {};
 for (const [id, s] of Object.entries(STATUSES)) statuses[id] = { id, name: s[0], text: s[1], turns: s[2] };
 
-module.exports = { fighters, assists, statuses, HP_SCALE };
+module.exports = { fighters, assists, statuses, HP_SCALE, TYPE_BONUS };

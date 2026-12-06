@@ -41,7 +41,7 @@ input, select { background: var(--bg2); border: 1px solid var(--line); border-ra
 .lobby { padding: 8px 12px; color: var(--muted); font-size: 13px; display: flex; gap: 10px; flex-wrap: wrap; }
 .lobby .p { background: var(--bg2); padding: 4px 10px; border-radius: 99px; }
 .lobby .p.ready { color: var(--good); }
-.team { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 8px 12px; }
+.team { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 8px 12px; }
 .tslot { background: var(--bg2); border: 1px dashed var(--line); border-radius: 10px; padding: 6px; min-height: 96px; display: flex; flex-direction: column; gap: 4px; position: relative; }
 .tslot.filled { border-style: solid; }
 .tslot .lbl { font-size: 10px; text-transform: uppercase; color: var(--muted); letter-spacing: 1px; }
@@ -49,7 +49,7 @@ input, select { background: var(--bg2); border: 1px solid var(--line); border-ra
 .tslot select { padding: 4px 6px; font-size: 12px; border-radius: 8px; }
 .tslot .x { position: absolute; top: 2px; right: 4px; background: none; border: 0; padding: 2px 6px; color: var(--muted); }
 .tslot .star { color: var(--accent); font-size: 11px; }
-.grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; padding: 8px 12px 16px; }
+.grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; padding: 8px 12px 16px; }
 .gcell { background: var(--bg2); border: 2px solid transparent; border-radius: 10px; padding: 4px; text-align: center; font-size: 11px; cursor: pointer; position: relative; }
 .gcell.picked { border-color: var(--accent); opacity: .55; }
 .gcell.focus { border-color: #fff; }
@@ -79,7 +79,7 @@ input, select { background: var(--bg2); border: 1px solid var(--line); border-ra
 .bench .bcard .portrait span { font-size: 9px; }
 .bench .bcard.pickable { border-color: var(--accent); cursor: pointer; }
 .bench .label { font-size: 10px; color: var(--muted); text-transform: uppercase; }
-.lane { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; padding: 0 8px; }
+.lane { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; padding: 0 8px; }
 .lanenums { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; padding: 2px 8px; text-align: center; color: var(--muted); font-size: 11px; font-weight: 700; }
 .lanenums span { border-top: 1px dashed var(--line); padding-top: 2px; }
 .slot { min-height: 150px; border-radius: 10px; border: 1px dashed #262c47; position: relative; }
