@@ -14,7 +14,7 @@
   // f: fighter data, unit: { timed }, action: { type, choice }, ctx: { copied: fighter data of enemy across (Kirby), base: pattern of combo base }
   function pattern(f, unit, action, ctx = {}) {
     const type = (action && action.type) || 'attack';
-    const own = f.arrows;
+    const own = f.forms ? f.forms[(unit && unit.form) || f.startForm].arrows : f.arrows;
     const arm = unit && unit.timed && unit.timed.arm && unit.timed.arm.name;
     if (type === 'final') return shapeToPattern(f.final.shape, own);
     if (type === 'combo') return ctx.base || { arrows: [], all: false, none: true };
@@ -27,6 +27,7 @@
       }
       if (sk.kind === 'Support') return { arrows: [], all: false, none: true };
       if (sk.shape) return shapeToPattern(sk.shape, own);
+      if (f.forms && f.forms[action.choice]) return { arrows: f.forms[action.choice].arrows.slice(), all: false, none: false };
       if (f.id === 'hero' && action.choice === 'Bang') return shapeToPattern('lane3', own);
       if (f.id === 'sora' && action.choice === 'Thundaga') return shapeToPattern('lane3', own);
       if (f.id === 'minmin' && action.choice === 'Megawatt') return { arrows: megawatt(own), all: false, none: false };

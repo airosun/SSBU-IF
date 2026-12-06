@@ -1,7 +1,7 @@
 // SSBU IF battle engine — server-authoritative.
 // A turn: the active player locks in a plan (moves/swap + one action per fighter). Resolution then plays
 // as an ordered timeline of steps: all movement first, then each lane 1 → 5 acts (attack, skill or Final Smash).
-const { fighters, assists, HP_SCALE, TYPE_BONUS } = require('./data');
+const { fighters, assists, HP_SCALE, TYPE_BONUS, formOf } = require('./data');
 const { pattern, OFF, DIR } = require('../public/patterns');
 
 const COLS = 5;
@@ -18,7 +18,8 @@ const shuffle = (arr) => { const a = arr.slice(); for (let i = a.length - 1; i >
 
 // ---------- setup ----------
 function makeUnit(st, fid, aid, side, scale = 1) {
-  const f = fighters[fid];
+  const form = fighters[fid].startForm || null;
+  const f = formOf(fid, form);
   const a = assists[aid] || null;
   const tb = a && a.type === f.type ? TYPE_BONUS : 1;
   const add = (k) => (a ? Math.round(a[k] * tb) : 0);
@@ -26,7 +27,7 @@ function makeUnit(st, fid, aid, side, scale = 1) {
   const bulk = a && a.effect === 'bulk' ? (sb ? 1.25 : 1.15) : 1;
   const maxHp = Math.round((f.hp + add('hp')) * HP_SCALE * scale * bulk);
   return {
-    uid: 'u' + (++st.uidSeq), fid, aid: a ? aid : null, fx: a ? a.effect : null, side,
+    uid: 'u' + (++st.uidSeq), fid, form, scale, aid: a ? aid : null, fx: a ? a.effect : null, side,
     maxHp, hp: maxHp,
     base: {
       patk: (f.patk + add('patk')) * scale, pdef: (f.pdef + add('pdef')) * scale,
@@ -149,7 +150,7 @@ function snapshot(st) {
     sides: st.sides.map((s) => ({
       name: s.name, slots: s.slots.slice(), bench: s.bench.slice(), stacks: clone(s.stacks || {}), meter: s.meter, swapCd: s.swapCd,
       units: Object.fromEntries(Object.values(s.units).map((u) => [u.uid, {
-        uid: u.uid, fid: u.fid, aid: u.aid, side: u.side, hp: u.hp, maxHp: u.maxHp, ko: u.ko, statuses: { ...u.statuses },
+        uid: u.uid, fid: u.fid, form: u.form, aid: u.aid, side: u.side, hp: u.hp, maxHp: u.maxHp, ko: u.ko, statuses: { ...u.statuses },
         breakCount: u.breakCount, cd: u.cd, fsCd: u.fsCd, gauge: u.gauge, timed: clone(u.timed), guards: u.guards.slice(), c4: !!u.c4,
         next: { ...u.next },
       }])),
@@ -179,7 +180,7 @@ function ev(st, e) {
 }
 
 // ---------- helpers ----------
-const F = (u) => fighters[u.fid];
+const F = (u) => formOf(u.fid, u.form);
 const A = (u) => (u.aid ? assists[u.aid] : null);
 const bonus = (u) => { const a = A(u); return !!a && a.series === F(u).series; };
 const hasAssist = (u, id) => u.fx === id;
@@ -643,8 +644,28 @@ const SKILL_FN = {
     else if (c === 'Blizzaga') performAttack(st, u, u, pat, { afterHit: (t) => { if (t === enemyAcross(st, u)) addStatus(st, t, 'freeze', 1); } });
     else performAttack(st, u, u, pat, { statuses: [['burn', 2]] });
   },
+  pt: (st, u, c) => {
+    const forms = fighters.pt.forms;
+    const to = forms[c] ? c : u.form;
+    if (to !== u.form) {
+      const ratio = u.hp / u.maxHp;
+      u.form = to;
+      const f = F(u), a = A(u);
+      const tb = a && a.type === f.type ? TYPE_BONUS : 1;
+      const add = (k) => (a ? Math.round(a[k] * tb) : 0);
+      const sc = u.scale || 1;
+      u.maxHp = Math.round((f.hp + add('hp')) * HP_SCALE * sc * (a && a.effect === 'bulk' ? (a.series === f.series ? 1.25 : 1.15) : 1));
+      u.hp = Math.max(1, Math.round(u.maxHp * ratio));
+      u.base = { patk: (f.patk + add('patk')) * sc, pdef: (f.pdef + add('pdef')) * sc, satk: (f.satk + add('satk')) * sc, sdef: (f.sdef + add('sdef')) * sc };
+      u.breakCount = Math.min(u.breakCount, f.break);
+      log(st, `Pokémon Trainer sends out ${to}!`);
+      ev(st, { t: 'status', uid: u.uid, s: to });
+    } else log(st, `${to} stays in.`);
+    performAttack(st, u, u, unitPattern(st, u, { type: 'attack' }));
+  },
   kirby: (st, u, c) => {
     const t = enemyAcross(st, u);
+    if (t && t.fid === 'pt') { log(st, 'Kirby can\'t copy a Pokémon swap.'); return; }
     if (!t || t.fid === 'kirby') { log(st, 'Kirby inhales… nothing to copy.'); return; }
     const sk = F(t).skill;
     log(st, `Kirby copies ${sk.name}!`);

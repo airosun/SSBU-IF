@@ -16,7 +16,7 @@ const ROWS = [
   ['ike', 'Ike', 'Fire Emblem', 'Attack', 'Phys', 'L R', 105, 110, 80, 40, 65, 'Front', 3, 'ike'],
   ['robin', 'Robin', 'Fire Emblem', 'Dark', 'Special', 'F L R', 80, 70, 60, 100, 70, 'Right', 2, 'robin'],
   ['pikachu', 'Pikachu', 'Pokémon', 'Shield', 'Special', 'F L R', 65, 70, 70, 100, 75, 'Left', 2, 'pikachu'],
-  ['charizard', 'Charizard', 'Pokémon', 'Attack', 'Phys', 'F L', 110, 90, 75, 80, 45, 'Right', 3, 'pt-charizard'],
+  ['pt', 'Pokémon Trainer', 'Pokémon', 'Shield', 'Special', 'F', 85, 70, 90, 95, 80, 'Right', 2, 'pt-squirtle'],
   ['lucario', 'Lucario', 'Pokémon', 'Grab', 'Special', 'F', 90, 75, 70, 115, 70, 'Front', 3, 'lucario'],
   ['kirby', 'Kirby', 'Kirby', 'Grab', 'Phys', 'F R', 70, 85, 70, 85, 90, 'Right', 2, 'kirby'],
   ['mk', 'Meta Knight', 'Kirby', 'Dark', 'Phys', 'L R', 75, 105, 85, 50, 85, 'Left', 2, 'mk'],
@@ -72,15 +72,10 @@ const ROWS = [
   ['chrom', 'Chrom', 'Fire Emblem', 'Attack', 'Phys', 'F L', 95, 110, 75, 45, 75, 'Right', 3, 'chrom'],
   ['gnw', 'Mr. Game & Watch', 'Game & Watch', 'Dark', 'Special', 'F L R', 70, 80, 65, 90, 75, 'Front', 2, 'gnw'],
   ['dpit', 'Dark Pit', 'Kid Icarus', 'Dark', 'Phys', 'F L', 85, 95, 75, 75, 70, 'Left', 3, 'dpit'],
-  ['squirtle', 'Squirtle', 'Pokémon', 'Shield', 'Special', 'F', 85, 70, 90, 95, 80, 'Right', 2, 'pt-squirtle'],
-  ['ivysaur', 'Ivysaur', 'Pokémon', 'Grab', 'Phys', 'F L', 95, 85, 80, 75, 65, 'Front', 3, 'pt-ivysaur'],
   ['diddy', 'Diddy Kong', 'Donkey Kong', 'Attack', 'Phys', 'F R', 80, 95, 70, 80, 75, 'Right', 2, 'diddy'],
   ['rob', 'R.O.B.', 'R.O.B.', 'Shield', 'Special', 'F', 105, 70, 90, 90, 65, 'Front', 4, 'rob'],
   ['wft', 'Wii Fit Trainer', 'Wii Fit', 'Light', 'Special', 'F R', 90, 70, 80, 90, 70, 'Left', 3, 'wft'],
   ['mac', 'Little Mac', 'Punch-Out!!', 'Attack', 'Phys', 'F', 90, 130, 80, 40, 80, 'Left', 3, 'mac'],
-  ['miib', 'Mii Brawler', 'Mii', 'Attack', 'Phys', 'F', 95, 115, 85, 50, 75, 'Right', 3, 'miib'],
-  ['miis', 'Mii Swordfighter', 'Mii', 'Shield', 'Phys', 'F L', 95, 95, 85, 55, 70, 'Left', 3, 'miis'],
-  ['miig', 'Mii Gunner', 'Mii', 'Light', 'Special', 'F L R', 80, 55, 70, 100, 75, 'Right', 2, 'miig'],
   ['duckhunt', 'Duck Hunt', 'Duck Hunt', 'Grab', 'Special', 'F L R', 75, 70, 65, 95, 75, 'Front', 2, 'duckhunt'],
   ['richter', 'Richter', 'Castlevania', 'Light', 'Phys', 'F L', 100, 100, 80, 65, 55, 'Right', 4, 'richter'],
   ['krool', 'King K. Rool', 'Donkey Kong', 'Grab', 'Phys', 'F', 130, 115, 95, 40, 40, 'Front', 4, 'krool'],
@@ -108,7 +103,7 @@ const SKILLS = {
   ike: ['Aether', 3, 1, 'Ike attacks and heals 30% of the damage he deals.'],
   robin: ['Levin Sword', 3, 1, 'Robin attacks; for this turn and next, her attacks also hit adjacent lanes for 30% and cause Zap.'],
   pikachu: ['Thunder', 3, 1, 'Replaces his attack: Special hit on the enemy across only (↑) that causes Zap.'],
-  charizard: ['Flare Blitz', 3, 1, 'This attack deals +50% and causes Burn; Charizard takes 10% max HP recoil.'],
+  pt: ['Pokémon Change', 2, 0, 'Pick a Pokémon to send out, then it attacks: Squirtle (Shield · Special · ↑), Ivysaur (Grab · Physical · ↖ ↑) or Charizard (Attack · Physical · ↖ ↑). HP carries over as a percentage.', ['Squirtle', 'Ivysaur', 'Charizard']],
   lucario: ['Double Team', 3, 1, 'Dodges the first attack aimed at Lucario this enemy turn and counterattacks. Passive Aura: +1% damage for every 2% HP lost.'],
   kirby: ['Inhale', 4, 3, 'Copies the skill of the enemy across and uses it right away (Kirby only attacks if the copied skill is an Attack skill).'],
   mk: ['Dimensional Cape', 3, 1, 'Takes no damage this enemy turn.'],
@@ -164,15 +159,10 @@ const SKILLS = {
   chrom: ['Soaring Slash', 3, 1, 'This attack deals +60%; Chrom takes 5% max HP recoil.'],
   gnw: ['Judge', 3, 1, 'Rolls 1–9: this attack deals ×0.2 per number (1 = ×0.2, 9 = ×1.8). A 9 also Stuns.'],
   dpit: ['Electroshock Arm', 3, 1, 'Replaces his attack: hit on the enemy across only (↑) at +50% that Zaps it.'],
-  squirtle: ['Withdraw', 3, 1, 'Squirtle tucks into its shell: takes 60% less damage this enemy turn. No attack.'],
-  ivysaur: ['Razor Leaf', 3, 1, 'This attack causes Bleed, and Ivysaur heals 20% of the damage it deals.'],
   diddy: ['Banana Peel', 3, 1, 'The enemy across slips on a banana and is Slowed. No attack.'],
   rob: ['Robo Beam', 3, 1, 'Replaces his attack: Special hit on the enemy across only (↑) at +50%.'],
   wft: ['Deep Breathing', 4, 2, 'Heals 25% and gets +30% P.Atk and S.Atk for 2 turns. No attack.'],
   mac: ['KO Uppercut', 4, 2, 'This attack deals +80% and is a guaranteed crit.'],
-  miib: ['Onslaught', 3, 1, 'This attack lowers the target\'s break count by 2 extra.'],
-  miis: ['Reversal Slash', 3, 1, 'Reflects the first attack aimed at the Mii Swordfighter this enemy turn, Physical or Special.'],
-  miig: ['Grenade Launch', 3, 1, 'Replaces its attack: light Special hits on the enemies across and on both sides (↖ ↑ ↗) that Burn them.'],
   duckhunt: ['Wild Gunman', 3, 1, 'Replaces its attack: the gunmen shoot every enemy for light Special damage.'],
   richter: ['Cross', 3, 1, 'Replaces his attack: a thrown cross hits the enemies across and on both sides (↖ ↑ ↗).'],
   krool: ['Gut Check', 3, 1, 'The first physical attack on King K. Rool this enemy turn is cancelled and countered for big damage. No attack.'],
@@ -188,8 +178,9 @@ const SKILLS = {
 };
 
 const KIND = {
+  pt: 'Attack',
   mario: 'Support', peach: 'Support', bowser: 'Support', dk: 'Attack', link: 'Support', zelda: 'Support', ganon: 'Attack',
-  marth: 'Attack', ike: 'Attack', robin: 'Attack', pikachu: 'Attack', charizard: 'Attack', lucario: 'Support', kirby: 'Copy',
+  marth: 'Attack', ike: 'Attack', robin: 'Attack', pikachu: 'Attack', lucario: 'Support', kirby: 'Copy',
   mk: 'Support', samus: 'Support', ridley: 'Attack', fox: 'Support', falco: 'Attack', ness: 'Support', sonic: 'Attack',
   megaman: 'Support', ryu: 'Support', shulk: 'Attack', olimar: 'Attack', palutena: 'Attack', bayo: 'Support', minmin: 'Attack',
   inkling: 'Attack', snake: 'Support',
@@ -197,28 +188,29 @@ const KIND = {
   zss: 'Attack', dsamus: 'Attack', dedede: 'Attack', wolf: 'Attack', greninja: 'Support', mewtwo: 'Attack', jiggly: 'Support', roy: 'Attack',
   lucina: 'Support', corrin: 'Attack', lucas: 'Attack', pit: 'Support', villager: 'Attack', isabelle: 'Support', falcon: 'Attack', pacman: 'Attack',
   simon: 'Attack', ken: 'Attack', pyra: 'Attack', cloud: 'Support', hero: 'Attack', joker: 'Support',
-  ics: 'Attack', doc: 'Attack', pichu: 'Attack', ylink: 'Attack', chrom: 'Attack', gnw: 'Attack', dpit: 'Attack', squirtle: 'Support',
-  ivysaur: 'Attack', diddy: 'Support', rob: 'Attack', wft: 'Support', mac: 'Attack', miib: 'Attack', miis: 'Support', miig: 'Attack',
+  ics: 'Attack', doc: 'Attack', pichu: 'Attack', ylink: 'Attack', chrom: 'Attack', gnw: 'Attack', dpit: 'Attack',
+  diddy: 'Support', rob: 'Attack', wft: 'Support', mac: 'Attack',
   duckhunt: 'Attack', richter: 'Attack', krool: 'Support', incin: 'Support', plant: 'Attack', banjo: 'Attack', terry: 'Attack',
   byleth: 'Attack', steve: 'Support', seph: 'Support', kazuya: 'Attack', sora: 'Attack',
 };
 
 // Final Smash shapes: F = enemy across, arrows = the fighter's own arrows, lane3 = across + both sides, all = every enemy
 const FS_SHAPE = {
+  pt: 'all',
   mario: 'arrows', peach: 'all', bowser: 'F', dk: 'F', link: 'lane3', zelda: 'all', ganon: 'lane3', marth: 'F', ike: 'arrows',
-  robin: 'F', pikachu: 'all', charizard: 'arrows', lucario: 'all', kirby: 'all', mk: 'F', samus: 'lane3', ridley: 'all', fox: 'all',
+  robin: 'F', pikachu: 'all', lucario: 'all', kirby: 'all', mk: 'F', samus: 'lane3', ridley: 'all', fox: 'all',
   falco: 'all', ness: 'all', sonic: 'all', megaman: 'lane3', ryu: 'F', shulk: 'F', olimar: 'all', palutena: 'all', bayo: 'all',
   minmin: 'F', inkling: 'lane3', snake: 'all',
   luigi: 'lane3', yoshi: 'all', daisy: 'all', bjr: 'all', wario: 'F', rosa: 'all', sheik: 'lane3', tlink: 'F', zss: 'lane3', dsamus: 'lane3',
   dedede: 'F', wolf: 'all', greninja: 'F', mewtwo: 'all', jiggly: 'all', roy: 'F', lucina: 'F', corrin: 'lane3', lucas: 'all', pit: 'F',
   villager: 'F', isabelle: 'all', falcon: 'F', pacman: 'all', simon: 'lane3', ken: 'F', pyra: 'lane3', cloud: 'F', hero: 'all', joker: 'all',
-  ics: 'all', doc: 'lane3', pichu: 'all', ylink: 'F', chrom: 'F', gnw: 'all', dpit: 'F', squirtle: 'all', ivysaur: 'all', diddy: 'lane3',
-  rob: 'lane3', wft: 'all', mac: 'F', miib: 'F', miis: 'lane3', miig: 'all', duckhunt: 'all', richter: 'lane3', krool: 'all', incin: 'F',
+  ics: 'all', doc: 'lane3', pichu: 'all', ylink: 'F', chrom: 'F', gnw: 'all', dpit: 'F', diddy: 'lane3',
+  rob: 'lane3', wft: 'all', mac: 'F', duckhunt: 'all', richter: 'lane3', krool: 'all', incin: 'F',
   plant: 'lane3', banjo: 'all', terry: 'lane3', byleth: 'all', steve: 'lane3', seph: 'all', kazuya: 'F', sora: 'all',
 };
 
 // Skill attack patterns that differ from the fighter's own arrows
-const SKILL_SHAPE = { dk: 'lane3', pikachu: 'F', falco: 'F', palutena: 'all', luigi: 'lane3', yoshi: 'F', daisy: 'F', wario: 'lane3', tlink: 'lane3', zss: 'F', mewtwo: 'F', corrin: 'F', lucas: 'F', villager: 'F', ylink: 'F', dpit: 'F', rob: 'F', miig: 'lane3', duckhunt: 'all', richter: 'lane3', plant: 'F', terry: 'lane3' };
+const SKILL_SHAPE = { dk: 'lane3', pikachu: 'F', falco: 'F', palutena: 'all', luigi: 'lane3', yoshi: 'F', daisy: 'F', wario: 'lane3', tlink: 'lane3', zss: 'F', mewtwo: 'F', corrin: 'F', lucas: 'F', villager: 'F', ylink: 'F', dpit: 'F', rob: 'F', duckhunt: 'all', richter: 'lane3', plant: 'F', terry: 'lane3' };
 
 // id: [final smash name, text, shape]  shape: front | arrows | all | lane3
 const FINALS = {
@@ -233,7 +225,7 @@ const FINALS = {
   ike: ['Great Aether', 'Huge physical hit on every arrow target.'],
   robin: ['Pair Up', 'Huge Special hit to the front, then a physical follow-up on the same target.'],
   pikachu: ['Volt Tackle', 'Special hits on every enemy.'],
-  charizard: ['Mega Charizard X', 'Hit on every arrow target, plus Burn.'],
+  pt: ['Triple Finish', 'Squirtle, Ivysaur and Charizard hit every enemy with Special damage.'],
   lucario: ['Mega Lucario', 'Special hits on every enemy, boosted by Aura.'],
   kirby: ['Ultra Sword', 'Physical hits on every enemy.'],
   mk: ['Darkness Illusion', 'Huge physical hit to the front that ignores type disadvantage.'],
@@ -289,15 +281,10 @@ const FINALS = {
   chrom: ['Awakening Aether', 'Huge physical hit to the front; Chrom heals 20%.'],
   gnw: ['Octopus', 'Physical hits on every enemy.'],
   dpit: ['Dark Pit Staff', 'Huge Special hit to the front.'],
-  squirtle: ['Triple Finish', 'Special hits on every enemy.'],
-  ivysaur: ['Triple Finish', 'Special hits on every enemy.'],
   diddy: ['Hyper Bombastic Jetpack', 'Physical hits on the enemies across and on both sides.'],
   rob: ['Guidance Robo Beam', 'Special beam on the enemies across and on both sides.'],
   wft: ['Wii Fit', 'Special hits on every enemy.'],
   mac: ['Giga Mac Rush', 'Massive physical barrage to the front.'],
-  miib: ['Omnidirectional Assault', 'Massive physical hit to the front.'],
-  miis: ['Final Edge', 'Physical hits on the enemies across and on both sides.'],
-  miig: ['Full Blast', 'Special hits on every enemy.'],
   duckhunt: ['NES Zapper Posse', 'Special hits on every enemy.'],
   richter: ['Grand Cross', 'Special hits on the enemies across and on both sides.'],
   krool: ['Blast-o-Matic', 'Physical hits on every enemy.'],
@@ -316,8 +303,6 @@ const FINALS = {
 // Effect templates (ids are used by the engine). Text: [name, series, trigger, effect, bonus, hp, patk, pdef, satk, sdef]
 const EFFECTS = {
   chainChomp: ['Chain Chomp', 'Mario', 'Start of your turn', 'Bites the enemy across for light physical damage.', 'The bite also lowers the target\'s break count by 1.', 5, 10, 5, 0, 0],
-  thwomp: ['Thwomp', 'Mario', 'An enemy moves into the slot across', 'That enemy takes physical damage equal to 10% of its max HP.', 'The enemy is also Stunned.', 10, 0, 10, 0, 0],
-  hammerBro: ['Hammer Bro', 'Mario', 'This fighter\'s front attack', 'The enemies beside the target take 25% splash damage.', 'Splash rises to 40%.', 5, 10, 0, 5, 0],
   klaptrap: ['Klaptrap', 'Donkey Kong', 'This fighter\'s first hit each turn', 'Lowers the target\'s break count by 1 extra.', 'The target also loses 10% P.Def for 2 turns.', 10, 10, 0, 0, 0],
   ghirahim: ['Ghirahim', 'Zelda', 'This fighter\'s attacks', 'Targets get Bleed.', 'Bleed lasts 1 extra turn.', 0, 10, 5, 5, 0],
   midna: ['Midna', 'Zelda', 'First time this fighter uses its skill', 'Pulls the enemy with the most HP into the lane across from this fighter, swapping places.', 'Both swapped enemies take Special damage.', 0, 0, 0, 10, 10],
@@ -367,7 +352,6 @@ const EFFECTS = {
   shovelKnight: ['Shovel Knight', 'Shovel Knight', 'This fighter KOs an enemy', 'Digs up treasure: this fighter heals 25% of its max HP.', 'No fighter from this series yet.', 10, 5, 5, 0, 0],
   springMan: ['Spring Man', 'ARMS', 'This fighter\'s first attack each turn', 'Deals +30% to the enemy across.', 'The bonus rises to +45%.', 5, 15, 0, 0, 0],
   starfy: ['Starfy', 'The Legendary Starfy', 'This fighter takes a hit', 'Spins back at the attacker for light damage.', 'No fighter from this series yet.', 10, 0, 10, 0, 0],
-  starman: ['Starman', 'EarthBound', 'Start of your turn', 'PK Beam hits the enemy across for Special damage.', 'The beam also Zaps.', 0, 0, 0, 15, 5],
   sukapon: ['Sukapon', 'Joy Mech Fight', 'This fighter\'s hits', '25% chance to Stun.', 'No fighter from this series yet.', 5, 10, 5, 0, 0],
   takamaru: ['Takamaru', 'The Mysterious Murasame Castle', 'First time this fighter uses its skill', 'Throws knives at every enemy for light physical damage.', 'No fighter from this series yet.', 5, 15, 0, 0, 0],
   vince: ['Vince', 'Art Academy', 'Start of your turn', 'A drawing chases the enemy with the most HP, dealing 5% of its max HP.', 'No fighter from this series yet.', 5, 0, 5, 10, 0],
@@ -404,6 +388,9 @@ const EFFECTS = {
   soul: ['', '', 'Any enemy is KO\'d', 'This fighter gets +15% P.Atk and S.Atk for the rest of the battle.', 'Gets +25% instead.', 0, 10, 0, 10, 0],
   burn_hits: ['', '', 'This fighter\'s hits', 'Targets are Burned.', 'Burn lasts 1 extra turn.', 0, 10, 0, 10, 0],
   curse: ['', '', 'Start of your 2nd turn', 'The enemy across is Slowed and Inked.', 'It\'s also Poisoned.', 0, 0, 5, 10, 5],
+  thwomp: ['Thwomp', 'Mario', 'An enemy moves into the slot across', 'That enemy takes physical damage equal to 10% of its max HP.', 'The enemy is also Stunned.', 10, 0, 10, 0, 0],
+  hammerBro: ['Hammer Bro', 'Mario', 'This fighter\'s front attack', 'The enemies beside the target take 25% splash damage.', 'Splash rises to 40%.', 5, 10, 0, 5, 0],
+  starman: ['Starman', 'EarthBound', 'Start of your turn', 'PK Beam hits the enemy across for Special damage.', 'The beam also Zaps.', 0, 0, 0, 15, 5],
   zero: ['Zero', 'Mega Man', 'After this fighter attacks', 'Z-Saber slash on the enemy across for physical damage.', 'The slash deals half again as much.', 5, 15, 0, 0, 0],
 };
 
@@ -475,7 +462,6 @@ const SPIRITS = {
   gyromite: ['Gyromite', 'R.O.B.', 'Grab', 'charge'],
   balanceBoard: ['Wii Balance Board', 'Wii Fit', 'Shield', 'full_hp'],
   docLouis: ['Doc Louis', 'Punch-Out!!', 'Shield', 'coach'],
-  darkEmperor: ['Dark Emperor', 'Mii', 'Dark', 'weaken_start'],
   wildGunman: ['Wild Gunman', 'Duck Hunt', 'Shield', 'volley'],
   mumbo: ['Mumbo Jumbo', 'Banjo-Kazooie', 'Light', 'team_heal_skill'],
   gruntilda: ['Gruntilda', 'Banjo-Kazooie', 'Dark', 'curse'],
@@ -487,7 +473,6 @@ const SPIRITS = {
   tifa: ['Tifa', 'Final Fantasy', 'Attack', 'limit'],
   ifrit: ['Ifrit', 'Final Fantasy', 'Attack', 'burn_hits'],
   kingSlime: ['King Slime', 'Dragon Quest', 'Grab', 'bulk'],
-  latias: ['Latias & Latios', 'Pokémon', 'Light', 'aura_satk'],
   mimikyu: ['Mimikyu', 'Pokémon', 'Shield', 'disguise'],
   ghirahim: ['Ghirahim', 'Zelda', 'Dark', 'ghirahim'],
   chefKawasaki: ['Chef Kawasaki', 'Kirby', 'Grab', 'chef'],
@@ -495,9 +480,6 @@ const SPIRITS = {
   dracula: ['Dracula', 'Castlevania', 'Dark', 'vampire'],
   kkSlider: ['K.K. Slider', 'Animal Crossing', 'Shield', 'cleanse'],
   hades: ['Hades', 'Kid Icarus', 'Dark', 'soul'],
-  starman: ['Starman', 'EarthBound', 'Light', 'starman'],
-  hammerBro: ['Hammer Bro', 'Mario', 'Attack', 'hammerBro'],
-  thwomp: ['Thwomp', 'Mario', 'Grab', 'thwomp'],
 };
 
 const STATUSES = {
@@ -513,6 +495,15 @@ const STATUSES = {
   broken: ['Broken', 'Can\'t act and takes more damage; stays broken through its next turn.', 1],
 };
 
+// Pokémon Trainer forms: [type, dmg, arrows, hp, patk, pdef, satk, sdef, weak, break, art]
+const FORMS = {
+  pt: {
+    Squirtle: ['Shield', 'Special', 'F', 85, 70, 90, 95, 80, 'Right', 2, 'pt-squirtle'],
+    Ivysaur: ['Grab', 'Phys', 'F L', 95, 85, 80, 75, 65, 'Front', 3, 'pt-ivysaur'],
+    Charizard: ['Attack', 'Phys', 'F L', 110, 90, 75, 80, 45, 'Right', 3, 'pt-charizard'],
+  },
+};
+
 const fighters = {};
 for (const r of ROWS) {
   const [id, name, series, type, dmg, arrows, hp, patk, pdef, satk, sdef, weak, brk, art] = r;
@@ -522,6 +513,22 @@ for (const r of ROWS) {
     skill: { name: sk[0], cd: sk[1], startCd: sk[2], text: sk[3], choices: sk[4] || null, kind: KIND[id], shape: SKILL_SHAPE[id] || null },
     final: { name: fs[0], text: fs[1], shape: FS_SHAPE[id] },
   };
+  if (FORMS[id]) {
+    fighters[id].forms = {};
+    for (const [fn, v] of Object.entries(FORMS[id])) {
+      fighters[id].forms[fn] = { type: v[0], dmg: v[1], arrows: v[2].split(' '), hp: v[3], patk: v[4], pdef: v[5], satk: v[6], sdef: v[7], weak: v[8], break: v[9], art: v[10] };
+    }
+    fighters[id].startForm = Object.keys(FORMS[id])[0];
+  }
+}
+// fighter data with a form applied (Pokémon Trainer)
+const formCache = {};
+function formOf(fid, form) {
+  const f = fighters[fid];
+  if (!form || !f.forms || !f.forms[form]) return f;
+  const k = fid + ':' + form;
+  if (!formCache[k]) formCache[k] = { ...f, ...f.forms[form], name: `${f.name} (${form})`, form };
+  return formCache[k];
 }
 
 const assists = {}; // Spirits (kept under the internal name "assists")
@@ -538,4 +545,4 @@ const TYPE_BONUS = 1.5; // a Spirit whose type matches its fighter gives +50% of
 const statuses = {};
 for (const [id, s] of Object.entries(STATUSES)) statuses[id] = { id, name: s[0], text: s[1], turns: s[2] };
 
-module.exports = { fighters, assists, statuses, HP_SCALE, TYPE_BONUS };
+module.exports = { fighters, assists, statuses, HP_SCALE, TYPE_BONUS, formOf };

@@ -28,6 +28,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * speed));
 function initials(n) { return n.split(/\s+/).map((w) => w[0]).join('').slice(0, 2); }
 function portrait(f) { return `<div class="portrait"><img src="images/${f.art}.png" alt="" onerror="this.remove()"></div>`; }
 function spiritIcon(a) { return `<span class="sicon t-${a.type}"><img src="images/spirits/${a.art}.png" alt="" onerror="this.remove()"></span>`; }
+function FD(u) {
+  const f = DATA.fighters[u.fid];
+  if (!f.forms) return f;
+  const form = u.form || f.startForm;
+  return { ...f, ...f.forms[form], name: `${f.name} (${form})`, form };
+}
 function show(id) { document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id)); }
 let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
@@ -36,7 +42,7 @@ const myName = () => { const n = $('#name').value.trim() || 'Player'; localStora
 fetch('/api/data').then((r) => r.json()).then((d) => {
   DATA = d;
   const saved = JSON.parse(localStorage.getItem('ssbuif-team') || '[]');
-  team = saved.filter((t) => DATA.fighters[t.fid]).map((t) => ({ fid: t.fid, aid: DATA.assists[t.aid] ? t.aid : null }));
+  team = saved.filter((t) => FD(t)).map((t) => ({ fid: t.fid, aid: DATA.assists[t.aid] ? t.aid : null }));
   const lastRoom = sessionStorage.getItem('ssbuif-room');
   if (lastRoom) socket.emit('join', { code: lastRoom, name: myName(), token });
 });
@@ -86,7 +92,7 @@ function renderBuilder() {
     const t = team[i];
     const lbl = i < 3 ? `Starter ${i + 1}` : `Bench ${i - 2}`;
     if (!t) { html += `<div class="tslot"><span class="lbl">${lbl}</span><span class="muted" style="font-size:12px">Empty</span></div>`; continue; }
-    const f = DATA.fighters[t.fid];
+    const f = FD(t);
     const opts = ['<option value="">— Spirit —</option>'].concat(Object.values(DATA.assists).map((a) => `<option value="${a.id}" ${a.id === t.aid ? 'selected' : ''} ${usedA.has(a.id) && a.id !== t.aid ? 'disabled' : ''}>${esc(a.name)} (${a.type})${a.series === f.series ? ' ★' : ''}${a.type === f.type ? ' ◆' : ''}</option>`)).join('');
     const a = t.aid && DATA.assists[t.aid];
     html += `<div class="tslot filled"><button class="x" data-rm="${i}">✕</button><span class="lbl">${lbl}</span>
@@ -153,18 +159,18 @@ function resetPlan() {
 }
 function actionOf(uid) { if (plan && leaderOfUid(you, uid)) return { type: 'combo' }; return (plan && plan.actions[uid]) || { type: 'attack' }; }
 function patternFor(u, sideIdx) {
-  const f = DATA.fighters[u.fid];
+  const f = FD(u);
   const lead = leaderOfUid(sideIdx, u.uid);
   if (lead) {
     const lu = sideOf(sideIdx).units[lead];
     const lp = patternFor(lu, sideIdx);
-    return lp.none ? pattern(DATA.fighters[lu.fid], lu, { type: 'attack' }) : lp;
+    return lp.none ? pattern(FD(lu), lu, { type: 'attack' }) : lp;
   }
   if (sideIdx !== you || !plan || !isMyTurn()) return pattern(f, u, { type: 'attack' });
   const act = actionOf(u.uid);
   const ctx = {};
   const across = enemyAt(colIn(you, u.uid));
-  if (across) ctx.copied = DATA.fighters[across.fid];
+  if (across) ctx.copied = FD(across);
   return pattern(f, u, act, ctx);
 }
 const plannedFs = () => (plan ? Object.values(plan.actions).filter((a) => a.type === 'final').length : 0);
@@ -177,7 +183,7 @@ function meterHTML(side, spent) {
 }
 
 function cardHTML(u, sideIdx) {
-  const f = DATA.fighters[u.fid];
+  const f = FD(u);
   const enemy = sideIdx !== you;
   const hpPct = Math.max(0, u.hp / u.maxHp * 100);
   const hpCls = hpPct < 25 ? 'low' : hpPct < 55 ? 'mid' : '';
@@ -207,7 +213,7 @@ function cardHTML(u, sideIdx) {
   return `<div class="card ${has(u, 'broken') ? 'broken' : ''} ${u.ko ? 'ko' : ''}" data-uid="${u.uid}">
     <span class="weak ${weakPos}"></span>${cd}${ast}
     ${portrait(f)}
-    <div class="nm"><i class="tdot t-${f.type}"></i>${esc(f.name)}</div>
+    <div class="nm"><i class="tdot t-${f.type}"></i>${esc(f.form || f.name)}</div>
     <div class="bar2 hp ${hpCls}"><i style="width:${hpPct}%"></i></div>
     <div class="hpnum"><span>${u.hp}</span><span>${sub}</span></div>
     ${pve ? `<div class="bar2 gauge"><i style="width:${u.gauge / 4 * 100}%"></i></div>` : ''}
@@ -220,7 +226,7 @@ function cardHTML(u, sideIdx) {
 
 function miniHTML(u, k) {
   if (!u) return '';
-  const f = DATA.fighters[u.fid];
+  const f = FD(u);
   const hpPct = Math.max(0, u.hp / u.maxHp * 100);
   const sts = Object.entries(u.statuses || {}).filter(([, n]) => n > 0).map(([s]) => STATUS_SHORT[s] || s).slice(0, 2).join(' ');
   return `<div class="mcard pos${k} ${u.ko ? 'ko' : ''} ${u.uid === sel ? 'selected' : ''}" data-uid="${u.uid}">${portrait(f)}<div class="mnm"><i class="tdot t-${f.type}"></i>${esc(f.name)}</div><div class="bar2 hp ${hpPct < 25 ? 'low' : hpPct < 55 ? 'mid' : ''}"><i style="width:${hpPct}%"></i></div>${sts ? `<div class="msts">${esc(sts)}</div>` : ''}</div>`;
@@ -265,13 +271,13 @@ function render() {
     if (!el) continue;
     el.classList.add('targeted');
     const u = en.units[t.uid];
-    if (t.dir && t.dir === DATA.fighters[u.fid].weak && !has(u, 'broken')) el.classList.add('weakhit');
+    if (t.dir && t.dir === FD(u).weak && !has(u, 'broken')) el.classList.add('weakhit');
   }
   const benchHTML = (sideIdx) => {
     const side = sideOf(sideIdx), mine = sideIdx === you;
     const list = benchOf(sideIdx).filter((b) => side.units[b] && !side.units[b].ko);
     return '<span class="label">Bench</span>' + (list.length ? list.map((uid) => {
-      const u = side.units[uid], f = DATA.fighters[u.fid];
+      const u = side.units[uid], f = FD(u);
       return `<div class="bcard ${mine && mode === 'swap' ? 'pickable' : ''}" data-bench="${uid}">${portrait(f)}${esc(f.name)} <span class="muted">${u.hp}</span></div>`;
     }).join('') : '<span class="muted" style="font-size:11px">empty</span>') + (mine ? `<span class="muted" style="font-size:10px;margin-left:auto">swap ${side.swapCd ? 'CD ' + side.swapCd : 'ready'}</span>` : '');
   };
@@ -297,14 +303,14 @@ function renderPanel() {
     p.innerHTML = `<p class="muted">${canPlan() ? 'Tap one of your fighters to pick its action or move it. Everyone attacks by default. Red outlines show who it will hit; a glow means a weak-side hit.' : 'Tap any fighter to see its kit.'}</p>`;
     return;
   }
-  const f = DATA.fighters[u.fid];
+  const f = FD(u);
   const a = u.aid ? DATA.assists[u.aid] : null;
   const onField = colIn(u.side, u.uid) >= 0;
   const stTxt = Object.entries(u.statuses || {}).filter(([, n]) => n > 0).map(([s, n]) => `${DATA.statuses[s] ? DATA.statuses[s].name : s} (${n})`).join(', ');
   let html = `<h3><i class="tdot t-${f.type}"></i>${esc(f.name)} <span class="muted" style="font-size:12px;font-weight:400">${f.type} · ${f.dmg === 'Phys' ? 'Physical' : 'Special'} · weak ${f.weak}</span></h3>`;
   const leadUid = u.side === you ? leaderOfUid(you, u.uid) : null;
   if (u.side === you && canPlan() && leadUid && !u.ko) {
-    const lf = DATA.fighters[me.units[leadUid].fid];
+    const lf = FD(me.units[leadUid]);
     html += `<div class="row2" style="grid-template-columns:1fr"><button data-a="disband" class="${mode === 'disband' ? 'on' : ''}">${mode === 'disband' ? 'Tap an empty lane…' : 'Disband combo'}</button></div>
       <p class="note">In a Team Combo with ${esc(lf.name)}: attacks right after it, along its arrows, every turn until disbanded. Enemy hits on that lane hit both.</p>`;
   } else if (u.side === you && canPlan() && onField && !u.ko) {
@@ -338,7 +344,7 @@ function renderPanel() {
 }
 
 function setAction(u, type) {
-  const f = DATA.fighters[u.fid];
+  const f = FD(u);
   if (type === 'combo') { mode = mode === 'combo' ? null : 'combo'; return render(); }
   mode = null;
   if (type === 'attack') delete plan.actions[u.uid];
@@ -382,7 +388,7 @@ function planDisband(uid, col) {
 function planMove(uid, col) {
   const me = sideOf(you), u = me.units[uid];
   if (leaderOfUid(you, uid)) return toast('Disband the combo first.');
-  if (has(u, 'freeze')) return toast(`${DATA.fighters[u.fid].name} is Frozen and can't move.`);
+  if (has(u, 'freeze')) return toast(`${FD(u).name} is Frozen and can't move.`);
   const from = plan.slots.indexOf(uid);
   if (from === col) return;
   const other = plan.slots[col];
@@ -393,13 +399,13 @@ function planMove(uid, col) {
 function planCombo(uid, baseUid) {
   const me = sideOf(you), u = me.units[uid];
   if (leaderOfUid(you, baseUid)) return toast('Pick the fighter leading that lane.');
-  const base = me.units[baseUid], bf = DATA.fighters[base.fid];
+  const base = me.units[baseUid], bf = FD(base);
   const blocked = ['stun', 'sleep', 'freeze', 'broken'].find((x) => has(base, x));
   if (blocked) return toast(`${bf.name} is ${{ stun: 'stunned', sleep: 'asleep', freeze: 'frozen', broken: 'dizzy' }[blocked]} and can't lead a combo.`);
   const cap = bf.arrows.length === 1 ? 2 : bf.arrows.length === 2 ? 1 : 0;
   if (!cap) return toast('3-arrow fighters can only join a combo, not lead one.');
   if ((plan.stacks[uid] || []).length) return toast('A combo leader can\'t join another combo.');
-  if (has(u, 'freeze')) return toast(`${DATA.fighters[u.fid].name} is Frozen and can't move.`);
+  if (has(u, 'freeze')) return toast(`${FD(u).name} is Frozen and can't move.`);
   const cur = plan.stacks[baseUid] || [];
   if (cur.length >= cap) return toast(`${bf.name} can only take ${cap} partner${cap > 1 ? 's' : ''}.`);
   plan.slots[plan.slots.indexOf(uid)] = null;
@@ -492,7 +498,7 @@ function animFor(step, u) {
   if (ANIMS[key]) return ANIMS[key];
   if (step.kind === 'skill' && step.skillKind === 'Support') return 'ring';
   if (step.kind === 'assist' || step.kind === 'effect') return 'burst';
-  return DATA.fighters[u.fid].dmg === 'Phys' ? 'slash' : 'shot';
+  return FD(u).dmg === 'Phys' ? 'slash' : 'shot';
 }
 
 async function playStep(step) {
@@ -523,7 +529,7 @@ async function playStep(step) {
     caption(null); return;
   }
   if (step.kind === 'final' && !step.small && actorU) {
-    const f = DATA.fighters[actorU.fid];
+    const f = FD(actorU);
     const o = $('#fsOverlay');
     o.innerHTML = `<div class="fsWrap"><div class="fsPort" style="animation-duration:${1.9 * speed}s"><img src="images/${f.art}.png" alt="" onerror="this.remove()"></div><div class="fsTitle">FINAL SMASH</div><div class="fsName">${esc(step.label)}</div><div class="fsWho">${esc(f.name)}</div></div>`;
     o.classList.add('open');
@@ -537,7 +543,7 @@ async function playStep(step) {
     await wait(1400);
     return;
   }
-  caption(actorU ? `${DATA.fighters[actorU.fid].name}${step.label && step.label !== 'Attack' ? ' — ' + step.label : ''}` : step.label, actorU ? actorU.side : null);
+  caption(actorU ? `${FD(actorU).name}${step.label && step.label !== 'Attack' ? ' — ' + step.label : ''}` : step.label, actorU ? actorU.side : null);
   const actEl = actorU ? cardEl(actorU.uid) : null;
   if (actEl) actEl.classList.add('acting');
   await wait(350);
