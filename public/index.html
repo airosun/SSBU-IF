@@ -78,6 +78,22 @@
       <div class="grid" id="dexGrid"></div>
     </section>
 
+    <!-- SPIRIT PICKER -->
+    <section id="spiritPick" class="screen">
+      <header class="bar">
+        <button class="ghost small" id="btnSpBack">←</button>
+        <div class="title">Choose a Spirit</div>
+        <button class="ghost small btnTypes">Types</button>
+      </header>
+      <div class="spFor" id="spFor"></div>
+      <div class="filterBar">
+        <div class="searchRow"><input id="spSearch" class="dexSearch" placeholder="Search Spirits"><div class="sortSeg"><span>Sort</span><button data-sort="no">No.</button><button data-sort="name">A–Z</button></div></div>
+        <div class="typeFilter" id="spMatch"><button data-m="series">★ Same series</button><button data-m="type">◆ Same type</button><select id="spSeries"></select></div>
+        <div class="typeFilter" id="spTypes"><button data-type="Attack"><i class="tdot t-Attack"></i>Attack</button><button data-type="Grab"><i class="tdot t-Grab"></i>Grab</button><button data-type="Shield"><i class="tdot t-Shield"></i>Shield</button><button data-type="Light"><i class="tdot t-Light"></i>Light</button><button data-type="Dark"><i class="tdot t-Dark"></i>Dark</button></div>
+      </div>
+      <div class="grid" id="spGrid"></div>
+    </section>
+
     <!-- STUDIO -->
     <section id="studio" class="screen">
       <header class="bar">
@@ -103,6 +119,7 @@
       <header class="bar">
         <button class="ghost small" id="btnQuit">✕</button>
         <div class="title" id="turnInfo"></div>
+        <button class="ghost small" id="btnFoes">Foes</button>
         <button class="ghost small btnTypes">Types</button>
         <button class="ghost small" id="btnResults" hidden>Results</button>
         <button class="ghost small" id="btnSpeed">1x</button>
@@ -128,6 +145,7 @@
       <div class="overlay" id="result"></div>
     </section>
 
+    <div class="overlay" id="foes"><div class="sheet foeSheet"></div></div>
     <div class="overlay" id="dexSheet"><div class="sheet dexEntry"></div></div>
     <div class="overlay" id="types">
       <div class="sheet typesheet">

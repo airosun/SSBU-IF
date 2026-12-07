@@ -169,7 +169,7 @@ function snapshot(st) {
     sides: st.sides.map((s) => ({
       name: s.name, slots: s.slots.slice(), bench: s.bench.slice(), stacks: clone(s.stacks || {}), meter: s.meter, swapCd: s.swapCd, actions: clone(s.actions || {}),
       units: Object.fromEntries(Object.values(s.units).map((u) => [u.uid, {
-        uid: u.uid, fid: u.fid, form: u.form, skin: u.skin, aid: u.aid, side: u.side, hp: u.hp, maxHp: u.maxHp, ko: u.ko, statuses: { ...u.statuses },
+        uid: u.uid, fid: u.fid, form: u.form, skin: u.skin, aid: u.aid, revealed: !!u.revealed, side: u.side, hp: u.hp, maxHp: u.maxHp, ko: u.ko, statuses: { ...u.statuses },
         breakCount: u.breakCount, cd: u.cd, fsCd: u.fsCd, gauge: u.gauge, timed: clone(u.timed), guards: u.guards.slice(), c4: !!u.c4,
         next: { ...u.next },
       }])),
@@ -220,6 +220,7 @@ function SN(u) {
 }
 function spiritEv(st, u) {
   if (!st.cur) step(st, 'info', null, '');
+  u.revealed = true; // the opponent has now seen this Spirit
   if (!st.cur.events.some((e) => e.t === 'spirit' && e.uid === u.uid)) st.cur.events.push({ t: 'spirit', uid: u.uid, aid: u.aid });
   return true;
 }
@@ -406,7 +407,7 @@ function hit(st, att, tgt, o) {
   stats(st, tgt).taken += real;
   if (att.side !== tgt.side) { stats(st, att).dealt += real; st.lastHit = st.lastHit || {}; st.lastHit[tgt.uid] = att.uid; }
   if (has(tgt, 'sleep')) delete tgt.statuses.sleep;
-  const e = { t: 'dmg', uid: tgt.uid, n: dmg, crit, adv: tm > 1, weak: false, from: att.uid };
+  const e = { t: 'dmg', uid: tgt.uid, n: dmg, crit, adv: tm > 1, eff: tm > 1 ? 'weak' : tm < 1 ? 'resist' : '', weak: false, from: att.uid };
   ev(st, e);
 
   if (!o.final) addMeter(st, att.side, METER.hit + (tm > 1 ? METER.adv : 0) + (dmg > before ? METER.overkill : 0));

@@ -74,6 +74,7 @@ function rerenderAll() {
   if (!a) return;
   if (a.id === 'builder') renderBuilder();
   else if (a.id === 'dex') renderDex();
+  else if (a.id === 'spiritPick') renderSpiritPick();
   else if (a.id === 'battle' && view) render();
   else if (a.id === 'studio' && window.Studio) window.Studio.refresh();
 }
@@ -109,7 +110,7 @@ socket.on('fail', (m) => { toast(m); if (m === 'Room not found.') sessionStorage
 socket.on('room', (r) => {
   room = r; you = r.you;
   sessionStorage.setItem('ssbuif-room', r.code);
-  if (!r.started) { view = null; queue = []; seenKey = ''; $('#result').classList.remove('open'); show('builder'); renderBuilder(); }
+  if (!r.started) { view = null; queue = []; seenKey = ''; $('#result').classList.remove('open'); if (!document.querySelector('#spiritPick.active')) show('builder'); renderBuilder(); }
 });
 socket.on('state', ({ state: s, you: y }) => {
   you = y;
@@ -129,26 +130,24 @@ function renderBuilder() {
   $('#lobby').innerHTML = room.mode === 'pve'
     ? '<span class="p">Solo vs CPU</span>'
     : room.players.map((p, i) => p ? `<span class="p ${p.ready ? 'ready' : ''}">${esc(p.name)}${i === you ? ' (you)' : ''} · ${p.ready ? 'ready' : 'building'}${p.connected ? '' : ' · offline'}</span>` : `<span class="p">Waiting for opponent… share code <b>${room.code}</b></span>`).join('');
-  const usedA = new Set(team.map((t) => t.aid).filter(Boolean));
   let html = '';
   for (let i = 0; i < 6; i++) {
     const t = team[i];
     const lbl = i < 3 ? `Starter ${i + 1}` : `Bench ${i - 2}`;
     if (!t) { html += `<div class="tslot"><span class="lbl">${lbl}</span><span class="muted" style="font-size:12px">Empty</span></div>`; continue; }
     const f = FD(t);
-    const opts = ['<option value="">— Spirit —</option>'].concat(Object.values(DATA.assists).sort(bySort).map((a) => `<option value="${a.id}" ${a.id === t.aid ? 'selected' : ''} ${usedA.has(a.id) && a.id !== t.aid ? 'disabled' : ''}>${esc(a.name)} (${a.type})${a.series === f.series ? ' ★' : ''}${a.type === f.type ? ' ◆' : ''}</option>`)).join('');
     const a = t.aid && DATA.assists[t.aid];
     html += `<div class="tslot filled"><button class="x" data-rm="${i}">✕</button><span class="lbl">${lbl}</span>
       <span class="nm" data-focus="${f.id}">${portrait({ art: f.baseArt || f.art })}<span><i class="tdot t-${f.type}"></i>${esc(f.name)}</span></span>
       ${DATA.fighters[t.fid].forms ? `<select data-form="${i}" class="formSel">${DATA.fighters[t.fid].formOrder.map((fn) => `<option value="${fn}" ${fn === (t.form || DATA.fighters[t.fid].startForm) ? 'selected' : ''}>Start: ${esc(fn)}</option>`).join('')}</select>` : ''}
       ${(DATA.fighters[t.fid].skins || []).length ? `<select data-skin="${i}" class="formSel">${costumesOf(DATA.fighters[t.fid]).map((c) => `<option value="${c.id || ''}" ${(c.id || null) === (t.skin || null) ? 'selected' : ''}>Costume: ${esc(c.name)}</option>`).join('')}</select>` : ''}
-      <select data-ast="${i}">${opts}</select>${a ? `<span class="star">${spiritIcon(a)} ${a.series === f.series ? '★ series' : ''}${a.series === f.series && a.type === f.type ? ' · ' : ''}${a.type === f.type ? '◆ type +50% stats' : ''}${a.series !== f.series && a.type !== f.type ? esc(a.trigger) : ''}</span>` : ''}</div>`;
+      <button class="spBtn ${a ? 'has' : ''}" data-sp="${i}">${a ? `${spiritIcon(a)}<span><b>${esc(a.name)}</b><small>${a.series === f.series ? '★ series' : ''}${a.series === f.series && a.type === f.type ? ' · ' : ''}${a.type === f.type ? '◆ type' : ''}${a.series !== f.series && a.type !== f.type ? esc(a.type) : ''}</small></span>` : '<span class="plus">＋</span><span>Choose Spirit</span>'}</button></div>`;
   }
   $('#team').innerHTML = html;
   $('#team').querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => { team.splice(+b.dataset.rm, 1); saveTeam(); renderBuilder(); });
   $('#team').querySelectorAll('[data-form]').forEach((s) => s.onchange = () => { team[+s.dataset.form].form = s.value; saveTeam(); renderBuilder(); });
   $('#team').querySelectorAll('[data-skin]').forEach((s) => s.onchange = () => { team[+s.dataset.skin].skin = s.value || undefined; saveTeam(); renderBuilder(); });
-  $('#team').querySelectorAll('[data-ast]').forEach((s) => s.onchange = () => { team[+s.dataset.ast].aid = s.value || null; saveTeam(); renderBuilder(); });
+  $('#team').querySelectorAll('[data-sp]').forEach((b) => b.onclick = () => openSpiritPick(+b.dataset.sp));
   $('#team').querySelectorAll('[data-focus]').forEach((s) => s.onclick = () => { focusF = s.dataset.focus; openDexEntry('f', s.dataset.focus, { pick: true }); });
   document.querySelectorAll('#fTypes button').forEach((b) => b.classList.toggle('on', b.dataset.type === bfilter.type));
   const bq = bfilter.q.toLowerCase();
@@ -258,7 +257,7 @@ function cardHTML(u, sideIdx) {
     else if (a.type === 'final') tag = '<span class="atag final">FINAL SMASH</span>';
   }
   const cd = u.cd > 0 ? `<span class="badge">CD ${u.cd}</span>` : '<span class="badge ready">SKILL</span>';
-  const sp = u.aid ? DATA.assists[u.aid] : null;
+  const sp = u.aid && (u.side === you || u.revealed) ? DATA.assists[u.aid] : null; // enemy Spirits stay hidden until they activate
   const ast = sp ? `<span class="badge ast">${sp.series === f.series ? '★' : 'S'}${sp.type === f.type ? '◆' : ''}</span>` : '';
   const sub = pve ? `gauge ${u.gauge}/4` : u.fsCd > 0 ? 'FS cooldown' : '';
   return `<div class="card ${has(u, 'broken') ? 'broken' : ''} ${u.ko ? 'ko' : ''}" data-uid="${u.uid}">
@@ -360,7 +359,7 @@ function renderPanel() {
     return;
   }
   const f = FD(u);
-  const a = u.aid ? DATA.assists[u.aid] : null;
+  const a = u.aid && (u.side === you || u.revealed) ? DATA.assists[u.aid] : null;
   const onField = colIn(u.side, u.uid) >= 0;
   const stTxt = Object.entries(u.statuses || {}).filter(([, n]) => n > 0).map(([s, n]) => `${DATA.statuses[s] ? DATA.statuses[s].name : s} (${n})`).join(', ');
   let html = `<h3><i class="tdot t-${f.type}"></i>${esc(f.name)} <span class="muted" style="font-size:12px;font-weight:400">${f.type} · ${f.dmg === 'Phys' ? 'Physical' : 'Special'} · weak ${f.weak}</span></h3>`;
@@ -521,7 +520,13 @@ function floats(events) {
     const card = e.uid && cardEl(e.uid);
     if (!card) continue;
     let txt = null, cls = '';
-    if (e.t === 'dmg') { txt = String(e.n); cls = e.crit ? 'crit' : e.weak ? 'weak' : ''; card.classList.add('hitfx'); setTimeout(() => card.classList.remove('hitfx'), 400); }
+    let sub = '';
+    if (e.t === 'dmg') {
+      txt = String(e.n);
+      cls = 'dmg ' + (e.eff === 'weak' ? 'eff-weak' : e.eff === 'resist' ? 'eff-resist' : 'eff-neutral');
+      sub = [e.eff === 'weak' ? 'WEAK' : e.eff === 'resist' ? 'RESIST' : '', e.crit ? 'CRIT' : ''].filter(Boolean).join(' · ');
+      card.classList.add('hitfx'); setTimeout(() => card.classList.remove('hitfx'), 400);
+    }
     else if (e.t === 'heal') { txt = '+' + e.n; cls = 'heal'; }
     else if (e.t === 'block') { txt = 'BLOCK'; cls = 'info'; }
     else if (e.t === 'miss') { txt = 'MISS'; cls = 'info'; }
@@ -533,10 +538,13 @@ function floats(events) {
     else if (e.t === 'form') { txt = e.form.toUpperCase() + '!'; cls = 'info'; }
     if (txt === null) continue;
     const el = document.createElement('div');
-    el.className = 'float ' + cls; el.textContent = txt;
-    el.style.animationDelay = (i++ * 0.15) + 's';
+    el.className = 'float ' + cls;
+    if (cls.startsWith('dmg')) el.innerHTML = `<b>${esc(txt)}</b>${sub ? `<small>${sub}</small>` : ''}`;
+    else el.textContent = txt;
+    const delay = i++ * 0.18;
+    el.style.animationDelay = delay + 's';
     card.appendChild(el);
-    setTimeout(() => el.remove(), 1800);
+    setTimeout(() => el.remove(), (cls.startsWith('dmg') ? 2600 : 1800) + delay * 1000);
   }
 }
 function caption(text, sideIdx) {
@@ -765,7 +773,14 @@ function renderDex() {
 function openDexEntry(tab, id, opt = {}) {
   const el = $('#dexSheet .sheet');
   if (tab === 'f' && opt.pick && opt.skin === undefined) { const t = team.find((x) => x.fid === id); if (t) opt = { ...opt, skin: t.skin || null, form: opt.form || t.form }; }
-  el.innerHTML = tab === 'f' ? fighterDex(DATA.fighters[id], opt) : spiritDex(DATA.assists[id]);
+  el.innerHTML = tab === 'f' ? fighterDex(DATA.fighters[id], opt) : spiritDex(DATA.assists[id], opt);
+  const eq = el.querySelector('[data-equip]');
+  if (eq) eq.onclick = () => {
+    const t = team[opt.equip]; if (!t) return;
+    if (t.aid === id) t.aid = null;
+    else { team.forEach((x) => { if (x.aid === id) x.aid = null; }); t.aid = id; }
+    saveTeam(); $('#dexSheet').classList.remove('open'); show('builder'); renderBuilder();
+  };
   $('#dexSheet').classList.add('open');
   el.classList.toggle('picking', !!opt.pick);
   el.scrollTop = 0;
@@ -829,7 +844,7 @@ function fighterDex(f0, opt) {
   ${opt.pick ? (() => { const inT = team.some((t) => t.fid === f0.id); return `<div class="pickBar"><button class="big ${inT ? 'danger' : ''}" data-pick ${!inT && team.length >= 6 ? 'disabled' : ''}>${inT ? 'Remove from team' : team.length >= 6 ? 'Team is full' : `Add to team · ${team.length < 3 ? `Starter ${team.length + 1}` : `Bench ${team.length - 2}`}`}</button></div>`; })() : ''}
   ${sameSeries.length ? `<div class="dexSec">${esc(f0.series)} Spirits <span class="muted">· ★ stronger effect</span></div><div class="chipRow">${sameSeries.map((a) => `<button class="chip link" data-gos="${a.id}">${spiritIcon(a)} ${esc(a.name)}</button>`).join('')}</div>` : ''}`;
 }
-function spiritDex(a) {
+function spiritDex(a, opt = {}) {
   const total = STAT_KEYS.reduce((n, [k]) => n + a[k], 0);
   const fs = Object.values(DATA.fighters).filter((f) => f.series === a.series).sort(bySort);
   return `<button class="ghost small dexClose">✕</button>
@@ -841,6 +856,12 @@ function spiritDex(a) {
   <p><span class="muted">★ On a ${esc(a.series)} fighter:</span> ${esc(a.bonus)}</p>
   <div class="dexSec">Stat boosts <span class="muted">· total +${total} · ◆ ×1.5 on a ${a.type}-type fighter</span></div>
   ${statBars(a, SMAX, (k, v) => `+${v}${k === 'hp' ? ` (${v * 10} HP)` : ''} <small class="muted">◆ +${Math.round(v * DATA_TYPE_BONUS)}</small>`)}
+  ${opt.equip != null && team[opt.equip] ? (() => {
+    const t = team[opt.equip], fn = DATA.fighters[t.fid].name;
+    const other = team.findIndex((x, j) => j !== opt.equip && x.aid === a.id);
+    const lbl = t.aid === a.id ? `Remove from ${fn}` : other >= 0 ? `Move from ${DATA.fighters[team[other].fid].name} to ${fn}` : `Equip on ${fn}`;
+    return `<div class="pickBar"><button class="big ${t.aid === a.id ? 'danger' : ''}" data-equip>${esc(lbl)}</button></div>`;
+  })() : ''}
   ${fs.length ? `<div class="dexSec">${esc(a.series)} fighters <span class="muted">· get the ★ effect</span></div><div class="chipRow">${fs.map((f) => `<button class="chip link" data-gof="${f.id}"><i class="tdot t-${f.type}"></i>${esc(f.name)}${f.type === a.type ? ' ◆' : ''}</button>`).join('')}</div>` : ''}`;
 }
 const DATA_TYPE_BONUS = 1.5;
@@ -851,3 +872,73 @@ document.querySelectorAll('#dexTabs button').forEach((b) => b.onclick = () => { 
 document.querySelectorAll('#dexTypes button').forEach((b) => b.onclick = () => { dex.type = dex.type === b.dataset.type ? '' : b.dataset.type; renderDex(); });
 $('#dexSearch').oninput = (e) => { dex.q = e.target.value; renderDex(); };
 $('#dexSheet').onclick = (e) => { if (e.target.id === 'dexSheet') $('#dexSheet').classList.remove('open'); };
+
+
+// ---------- Spirit picker (team building) ----------
+const sp = { slot: 0, q: '', type: '', series: '', mSeries: false, mType: false };
+function openSpiritPick(i) {
+  sp.slot = i; sp.q = ''; $('#spSearch').value = '';
+  show('spiritPick'); renderSpiritPick(); window.scrollTo(0, 0);
+}
+function renderSpiritPick() {
+  const t = team[sp.slot];
+  if (!DATA || !t) { show('builder'); return; }
+  const f = FD(t), f0 = DATA.fighters[t.fid];
+  const cur = t.aid && DATA.assists[t.aid];
+  $('#spFor').innerHTML = `${portrait({ art: f.baseArt || f.art })}<div class="spForTxt"><div class="muted">${sp.slot < 3 ? `Starter ${sp.slot + 1}` : `Bench ${sp.slot - 2}`}</div><b>${esc(f0.name)}${f.form ? ` <span class="muted">(${esc(f.form)})</span>` : ''}</b><div class="muted">${esc(f0.series)} · <i class="tdot t-${f.type}"></i> ${f.type}</div></div>
+    ${cur ? `<div class="spCur">${spiritIcon(cur)}<span>${esc(cur.name)}</span><button class="ghost small" id="spNone">Remove</button></div>` : '<div class="spCur muted">No Spirit yet</div>'}`;
+  const nb = $('#spNone'); if (nb) nb.onclick = () => { t.aid = null; saveTeam(); renderSpiritPick(); };
+  const allSeries = [...new Set(Object.values(DATA.assists).map((a) => a.series))].sort((a, b) => a.localeCompare(b));
+  $('#spSeries').innerHTML = `<option value="">All series</option>${allSeries.map((x) => `<option value="${esc(x)}" ${x === sp.series ? 'selected' : ''}>${esc(x)}${x === f0.series ? ' ★' : ''}</option>`).join('')}`;
+  document.querySelectorAll('#spMatch [data-m]').forEach((b) => b.classList.toggle('on', b.dataset.m === 'series' ? sp.mSeries : sp.mType));
+  document.querySelectorAll('#spTypes button').forEach((b) => b.classList.toggle('on', b.dataset.type === sp.type));
+  document.querySelectorAll('#spiritPick .sortSeg button').forEach((b) => b.classList.toggle('on', b.dataset.sort === sortBy));
+  const q = sp.q.toLowerCase();
+  const owner = new Map(); team.forEach((x, j) => { if (x.aid && j !== sp.slot) owner.set(x.aid, DATA.fighters[x.fid].name); });
+  const list = Object.values(DATA.assists).filter((a) =>
+    (!q || a.name.toLowerCase().includes(q) || a.series.toLowerCase().includes(q) || a.skillName.toLowerCase().includes(q)) &&
+    (!sp.type || a.type === sp.type) && (!sp.series || a.series === sp.series) &&
+    (!sp.mSeries || a.series === f0.series) && (!sp.mType || a.type === f.type)).sort(bySort);
+  $('#spGrid').innerHTML = list.map((a) => `<div class="gcell sp ${a.id === t.aid ? 'picked' : ''} ${owner.has(a.id) ? 'taken' : ''}" data-id="${a.id}">
+      <div class="portrait spP t-${a.type}">${spiritImg(a)}</div>${noTag(a)}
+      <span class="spBadges">${a.series === f0.series ? '<i title="Same series">★</i>' : ''}${a.type === f.type ? '<i title="Same type">◆</i>' : ''}</span>
+      <div class="nm"><i class="tdot t-${a.type}"></i> ${esc(a.name)}</div>
+      ${owner.has(a.id) ? `<div class="onWho">On ${esc(owner.get(a.id))}</div>` : ''}</div>`).join('') || '<p class="muted" style="padding:12px">No Spirits match these filters.</p>';
+  $('#spGrid').querySelectorAll('.gcell').forEach((c) => c.onclick = () => openDexEntry('s', c.dataset.id, { equip: sp.slot }));
+}
+$('#spSearch').oninput = (e) => { sp.q = e.target.value; renderSpiritPick(); };
+$('#spSeries').onchange = (e) => { sp.series = e.target.value; renderSpiritPick(); };
+document.querySelectorAll('#spMatch [data-m]').forEach((b) => b.onclick = () => { if (b.dataset.m === 'series') sp.mSeries = !sp.mSeries; else sp.mType = !sp.mType; renderSpiritPick(); });
+document.querySelectorAll('#spTypes button').forEach((b) => b.onclick = () => { sp.type = sp.type === b.dataset.type ? '' : b.dataset.type; renderSpiritPick(); });
+$('#btnSpBack').onclick = () => { show('builder'); renderBuilder(); };
+
+// ---------- Opponent lineup: only what you've seen ----------
+function renderFoes() {
+  if (!view) return;
+  const s = sideOf(1 - you);
+  const rows = [];
+  const add = (uid, where) => { const u = s.units[uid]; if (u && !rows.some((r) => r.u.uid === uid)) rows.push({ u, where }); };
+  s.slots.forEach((uid, c) => { if (!uid) return; add(uid, `Lane ${c + 1}`); ((s.stacks || {})[uid] || []).forEach((p) => add(p, `Lane ${c + 1} · combo`)); });
+  (s.bench || []).forEach((uid) => add(uid, 'Bench'));
+  Object.keys(s.units).forEach((uid) => { if (s.units[uid].ko) add(uid, 'KO'); });
+  $('#foes .sheet').innerHTML = `<button class="ghost small dexClose" id="foesClose">✕</button>
+    <h2 style="margin:0 0 2px">${esc(s.name || 'Opponent')}</h2><div class="muted" style="margin-bottom:10px">Spirits stay hidden until they activate.</div>
+    ${rows.map(({ u, where }) => {
+      const f = FD(u), f0 = DATA.fighters[u.fid];
+      const fin = (u.form && f0.forms && f0.forms[u.form].final) || f0.final;
+      const a = u.aid && DATA.assists[u.aid];
+      return `<div class="foeRow ${u.ko ? 'ko' : ''}">
+        <div class="foeTop" data-dexf="${u.fid}" data-form="${u.form || ''}" data-skin="${u.skin || ''}">${portrait(f)}
+          <div><b>${esc(f.name)}</b><div class="muted"><i class="tdot t-${f.type}"></i> ${f.type} · ${f.dmg === 'Phys' ? 'Physical' : 'Special'} · ${where}</div>
+          <div class="hpline"><span class="hpbar"><i style="width:${Math.max(0, Math.round((u.hp / u.maxHp) * 100))}%"></i></span><small>${u.hp}/${u.maxHp}</small></div></div></div>
+        <p><b>${esc(f.skill.name)}</b> <span class="muted">${f.skill.kind}${u.cd > 0 ? ` · ready in ${u.cd}` : ' · ready'}</span><br>${esc(f.skill.text)}</p>
+        <p><b>${esc(fin.name)}</b> <span class="muted">Final Smash</span><br>${esc(fin.text)}</p>
+        ${a && u.revealed ? `<div class="foeSpirit">${spiritIcon(a)}<div><b>${esc(a.name)}</b> <span class="muted">· ${esc(a.skillName)} · ${esc(a.trigger)}</span><br>${esc(a.effectText)}</div></div>`
+          : `<div class="foeSpirit hidden"><span class="sicon q">?</span><div class="muted">${a ? 'Spirit hidden — revealed once it activates.' : 'No Spirit seen yet.'}</div></div>`}
+      </div>`;
+    }).join('')}`;
+  $('#foesClose').onclick = () => $('#foes').classList.remove('open');
+  $('#foes .sheet').querySelectorAll('[data-dexf]').forEach((d) => d.onclick = () => openDexEntry('f', d.dataset.dexf, { form: d.dataset.form || undefined, skin: d.dataset.skin || null }));
+}
+$('#btnFoes').onclick = () => { renderFoes(); $('#foes').classList.add('open'); };
+$('#foes').onclick = (e) => { if (e.target.id === 'foes') $('#foes').classList.remove('open'); };
