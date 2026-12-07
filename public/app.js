@@ -11,6 +11,15 @@ let queue = [], playing = false, seenKey = '';
 let team = [], focusF = null;
 let sel = null, mode = null, inspect = null; // mode: move | swap | combo | choice
 let plan = null;
+// list order everywhere: Smash number ("no") or name ("name")
+let sortBy = localStorage.getItem('ssbuif-sort') === 'name' ? 'name' : 'no';
+const bySort = (a, b) => (sortBy === 'name' ? a.name.localeCompare(b.name) : (a.no ?? 9999) - (b.no ?? 9999) || a.name.localeCompare(b.name));
+function setSort(v) {
+  sortBy = v; localStorage.setItem('ssbuif-sort', v);
+  document.querySelectorAll('.sortSeg button').forEach((b) => b.classList.toggle('on', b.dataset.sort === sortBy));
+  rerenderAll();
+}
+const noTag = (x) => (x.no != null ? `<span class="noTag">#${x.noLabel || x.no}</span>` : '');
 let spot = null; // uids in the spotlight while a step plays
 let speed = Number(localStorage.getItem('ssbuif-speed') || 1);
 
@@ -68,7 +77,8 @@ function rerenderAll() {
   else if (a.id === 'battle' && view) render();
   else if (a.id === 'studio' && window.Studio) window.Studio.refresh();
 }
-window.SSBU = { data: () => DATA, focus: () => FOCUS, setFocus: (f) => { FOCUS = f || {}; rerenderAll(); }, toast, show };
+document.querySelectorAll('.sortSeg button').forEach((b) => { b.classList.toggle('on', b.dataset.sort === sortBy); b.onclick = () => setSort(b.dataset.sort); });
+window.SSBU = { sortBy: () => sortBy, data: () => DATA, focus: () => FOCUS, setFocus: (f) => { FOCUS = f || {}; rerenderAll(); }, toast, show };
 $('#btnStudio').onclick = () => { if (DATA) window.Studio.open(); };
 fetch('/api/data').then((r) => r.json()).then((d) => {
   DATA = d;
@@ -126,7 +136,7 @@ function renderBuilder() {
     const lbl = i < 3 ? `Starter ${i + 1}` : `Bench ${i - 2}`;
     if (!t) { html += `<div class="tslot"><span class="lbl">${lbl}</span><span class="muted" style="font-size:12px">Empty</span></div>`; continue; }
     const f = FD(t);
-    const opts = ['<option value="">— Spirit —</option>'].concat(Object.values(DATA.assists).map((a) => `<option value="${a.id}" ${a.id === t.aid ? 'selected' : ''} ${usedA.has(a.id) && a.id !== t.aid ? 'disabled' : ''}>${esc(a.name)} (${a.type})${a.series === f.series ? ' ★' : ''}${a.type === f.type ? ' ◆' : ''}</option>`)).join('');
+    const opts = ['<option value="">— Spirit —</option>'].concat(Object.values(DATA.assists).sort(bySort).map((a) => `<option value="${a.id}" ${a.id === t.aid ? 'selected' : ''} ${usedA.has(a.id) && a.id !== t.aid ? 'disabled' : ''}>${esc(a.name)} (${a.type})${a.series === f.series ? ' ★' : ''}${a.type === f.type ? ' ◆' : ''}</option>`)).join('');
     const a = t.aid && DATA.assists[t.aid];
     html += `<div class="tslot filled"><button class="x" data-rm="${i}">✕</button><span class="lbl">${lbl}</span>
       <span class="nm" data-focus="${f.id}">${portrait({ art: f.baseArt || f.art })}<span><i class="tdot t-${f.type}"></i>${esc(f.name)}</span></span>
@@ -143,7 +153,7 @@ function renderBuilder() {
   document.querySelectorAll('#fTypes button').forEach((b) => b.classList.toggle('on', b.dataset.type === bfilter.type));
   const bq = bfilter.q.toLowerCase();
   const bmatch = (f) => (!bfilter.type || f.type === bfilter.type || (f.forms && Object.values(f.forms).some((fm) => fm.type === bfilter.type))) && (!bq || f.name.toLowerCase().includes(bq) || f.series.toLowerCase().includes(bq));
-  $('#fGrid').innerHTML = Object.values(DATA.fighters).filter(bmatch).map((f) => `<div class="gcell ${team.some((t) => t.fid === f.id) ? 'picked' : ''} ${focusF === f.id ? 'focus' : ''}" data-f="${f.id}">${portrait(f)}<div class="nm"><i class="tdot t-${f.type}"></i> ${esc(f.name)}</div></div>`).join('');
+  $('#fGrid').innerHTML = Object.values(DATA.fighters).filter(bmatch).sort(bySort).map((f) => `<div class="gcell ${team.some((t) => t.fid === f.id) ? 'picked' : ''} ${focusF === f.id ? 'focus' : ''}" data-f="${f.id}">${portrait(f)}${noTag(f)}<div class="nm"><i class="tdot t-${f.type}"></i> ${esc(f.name)}</div></div>`).join('');
   $('#fGrid').querySelectorAll('.gcell').forEach((c) => c.onclick = () => { focusF = c.dataset.f; openDexEntry('f', c.dataset.f, { pick: true }); });
   const ready = me && me.ready;
   $('#btnReady').textContent = ready ? 'Waiting for opponent…' : team.length < 3 ? `Pick ${3 - team.length} more` : 'Ready';
@@ -745,11 +755,11 @@ function renderDex() {
   document.querySelectorAll('#dexTypes button').forEach((b) => b.classList.toggle('on', b.dataset.type === dex.type));
   const q = dex.q.toLowerCase();
   const match = (x) => (!dex.type || x.type === dex.type || (x.forms && Object.values(x.forms).some((fm) => fm.type === dex.type))) && (!q || x.name.toLowerCase().includes(q) || x.series.toLowerCase().includes(q));
-  const list = dex.tab === 'f' ? Object.values(DATA.fighters).filter(match) : Object.values(DATA.assists).filter(match);
+  const list = (dex.tab === 'f' ? Object.values(DATA.fighters).filter(match) : Object.values(DATA.assists).filter(match)).sort(bySort);
   $('#dexCount').textContent = `${list.length} ${dex.tab === 'f' ? 'fighters' : 'Spirits'}`;
   $('#dexGrid').innerHTML = list.map((x) => dex.tab === 'f'
-    ? `<div class="gcell" data-id="${x.id}">${portrait(x)}<div class="nm"><i class="tdot t-${x.type}"></i> ${esc(x.name)}</div>${(x.skins || []).length ? `<span class="skinct">${x.skins.length + 1}</span>` : ''}</div>`
-    : `<div class="gcell sp" data-id="${x.id}"><div class="portrait spP t-${x.type}">${spiritImg(x)}</div><div class="nm"><i class="tdot t-${x.type}"></i> ${esc(x.name)}</div></div>`).join('') || '<p class="muted">Nothing matches.</p>';
+    ? `<div class="gcell" data-id="${x.id}">${portrait(x)}${noTag(x)}<div class="nm"><i class="tdot t-${x.type}"></i> ${esc(x.name)}</div>${(x.skins || []).length ? `<span class="skinct">${x.skins.length + 1}</span>` : ''}</div>`
+    : `<div class="gcell sp" data-id="${x.id}"><div class="portrait spP t-${x.type}">${spiritImg(x)}</div>${noTag(x)}<div class="nm"><i class="tdot t-${x.type}"></i> ${esc(x.name)}</div></div>`).join('') || '<p class="muted">Nothing matches.</p>';
   $('#dexGrid').querySelectorAll('.gcell').forEach((c) => c.onclick = () => openDexEntry(dex.tab, c.dataset.id));
 }
 function openDexEntry(tab, id, opt = {}) {
@@ -801,10 +811,10 @@ function fighterDex(f0, opt) {
   }
   const total = STAT_KEYS.reduce((n, [k]) => n + f[k], 0);
   const budget = 420 - 20 * (f.arrows.length - 1);
-  const sameSeries = Object.values(DATA.assists).filter((a) => a.series === f.series);
+  const sameSeries = Object.values(DATA.assists).filter((a) => a.series === f.series).sort(bySort);
   return `<button class="ghost small dexClose">✕</button>
   <div class="dexHead"><div class="dexArt">${portrait({ art: big })}</div>
-    <div><h2>${esc(sk.display || f0.name)}</h2><div class="muted">${esc(f0.series)}${form ? ` · ${esc(form)}` : ''}</div>
+    <div><h2>${esc(sk.display || f0.name)}</h2><div class="muted">#${f0.noLabel || f0.no} · ${esc(f0.series)}${form ? ` · ${esc(form)}` : ''}</div>
     <div class="chips"><span class="chip t-${f.type}">${f.type}</span><span class="chip">${f.dmg === 'Phys' ? 'Physical' : 'Special'}</span><span class="chip">Weak: ${f.weak}</span><span class="chip">Break ${f.break}</span></div></div></div>
   ${skins.length > 1 ? `<div class="dexSec">Costumes</div><div class="skinRow">${skins.map((c) => `<button class="skinT ${c === sk ? 'on' : ''}" data-skin="${c.id || ''}" title="${esc(c.name)}">${portrait({ art: c.art })}<small>${esc(c.name)}</small></button>`).join('')}</div>` : ''}
   ${form ? `<div class="dexSec">${f0.id === 'pt' ? 'Pokémon' : 'Blades'}</div><div class="seg">${f0.formOrder.map((fn) => `<button class="${fn === form ? 'on' : ''}" data-form="${fn}">${esc(fn)}</button>`).join('')}</div>` : ''}
@@ -821,10 +831,10 @@ function fighterDex(f0, opt) {
 }
 function spiritDex(a) {
   const total = STAT_KEYS.reduce((n, [k]) => n + a[k], 0);
-  const fs = Object.values(DATA.fighters).filter((f) => f.series === a.series);
+  const fs = Object.values(DATA.fighters).filter((f) => f.series === a.series).sort(bySort);
   return `<button class="ghost small dexClose">✕</button>
   <div class="dexHead"><div class="dexArt"><div class="portrait spP t-${a.type}">${spiritImg(a)}</div></div>
-    <div><h2>${esc(a.name)}</h2><div class="muted">${esc(a.series)} · Spirit</div>
+    <div><h2>${esc(a.name)}</h2><div class="muted">Spirit #${a.no} · ${esc(a.series)}</div>
     <div class="chips"><span class="chip t-${a.type}">${a.type}</span><span class="chip">${esc(a.trigger)}</span></div></div></div>
   <div class="dexSec">Skill</div>
   <p><b>${esc(a.skillName)}</b> <span class="muted">passive · ${esc(a.trigger)}</span><br>${esc(a.effectText)}</p>

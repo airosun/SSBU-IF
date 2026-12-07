@@ -664,4 +664,32 @@ for (const [id, s] of Object.entries(STATUSES)) statuses[id] = { id, name: s[0],
     f.defaultSkin = defs[f.id] || 'Default';
   }
 }
+// Smash Ultimate fighter numbers (an Echo is "e", sorted right after its original) and Spirit numbers
+{
+  const FN = `mario:1 dk:2 link:3 samus:4 dsamus:4e yoshi:5 kirby:6 fox:7 pikachu:8 luigi:9 ness:10 falcon:11 jiggly:12 peach:13 daisy:13e
+bowser:14 ics:15 sheik:16 zelda:17 doc:18 pichu:19 falco:20 marth:21 lucina:21e ylink:22 ganon:23 mewtwo:24 roy:25 chrom:25e gnw:26
+mk:27 pit:28 dpit:28e zss:29 wario:30 snake:31 ike:32 pt:33 diddy:36 lucas:37 sonic:38 dedede:39 olimar:40 lucario:41 rob:42 tlink:43
+wolf:44 villager:45 megaman:46 wft:47 rosa:48 mac:49 greninja:50 palutena:54 pacman:55 robin:56 shulk:57 bjr:58 duckhunt:59 ryu:60
+ken:60e cloud:61 corrin:62 bayo:63 inkling:64 ridley:65 simon:66 richter:66e krool:67 isabelle:68 incin:69 plant:70 joker:71 hero:72
+banjo:73 terry:74 byleth:75 minmin:76 steve:77 seph:78 pyra:79 kazuya:81 sora:82`;
+  for (const pair of FN.split(/\s+/)) {
+    const [id, n] = pair.split(':');
+    if (!fighters[id]) continue;
+    const echo = n.endsWith('e');
+    fighters[id].no = parseInt(n, 10) + (echo ? 0.5 : 0);
+    fighters[id].noLabel = echo ? `${parseInt(n, 10)}ε` : n;
+  }
+  const SN = `toad:31 captainToad:32 waluigi:35 boo:48 chainChomp:51 petey:54 kamek:61 egadd:120 cranky:140 funky:141 dixie:145 impa:193
+skullKid:205 midna:222 fi:227 ghirahim:228 metroid:277 motherBrain:278 kraid:283 nightmare:341 magolor:355 bandanaDee:361
+chefKawasaki:378 knuckleJoe:379 krystal:387 andross:400 gengar:443 eevee:459 snorlax:461 mew:465 lugia:484 gardevoir:488
+mimikyu:555 paula:572 jeff:573 mrSaturn:577 goroh:594 polarBear:608 tiki:630 lyn:645 blackKnight:665 camilla:683 chefGW:699
+hades:717 viridi:723 phosphora:724 ashley:739 grayFox:751 tails:777 knuckles:781 shadow:788 louie:800 snagret:813 gyromite:824
+tomNook:828 kkSlider:832 kappn:846 protoMan:865 zero:907 balanceBoard:923 docLouis:934 ghosts:948 fiora:952 riki:958
+wildGunman:975 chunLi:980 guile:984 rodin:1012 squid:1030 alucard:1055 hector:1063 dracula:1075 springMan:1287 morgana:1309
+kingSlime:1331 mumbo:1340 gruntilda:1344 geese:1360 creeper:1431 tifa:1440 ifrit:1452 heihachi:1476 riku:1505`;
+  for (const pair of SN.split(/\s+/)) {
+    const [id, n] = pair.split(':');
+    if (assists[id]) assists[id].no = +n;
+  }
+}
 module.exports = { fighters, assists, statuses, HP_SCALE, TYPE_BONUS, formOf };

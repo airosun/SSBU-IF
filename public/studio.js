@@ -44,12 +44,12 @@
   function images() {
     const D = window.SSBU.data();
     if (!D) return [];
-    if (st.tab === 'f') return Object.values(D.fighters).map((f) => ({ key: f.art, src: `images/${f.art}.png`, name: f.name, sub: f.series, kind: 'f' }));
-    if (st.tab === 's') return Object.values(D.assists).map((a) => ({ key: 'spirit:' + a.id, src: `images/spirits/${a.img}`, name: a.name, sub: a.series, kind: 's' }));
+    if (st.tab === 'f') return Object.values(D.fighters).map((f) => ({ key: f.art, src: `images/${f.art}.png`, name: f.name, sub: f.series, kind: 'f', no: f.no }));
+    if (st.tab === 's') return Object.values(D.assists).map((a) => ({ key: 'spirit:' + a.id, src: `images/spirits/${a.img}`, name: a.name, sub: a.series, kind: 's', no: a.no }));
     const out = [];
     for (const f of Object.values(D.fighters)) {
-      for (const sk of f.skins || []) out.push({ key: sk.art, src: `images/${sk.art}.png`, name: sk.display || sk.name, sub: f.name, kind: 'f' });
-      if (f.forms) for (const [fn, fm] of Object.entries(f.forms)) out.push({ key: fm.art, src: `images/${fm.art}.png`, name: fn, sub: f.name, kind: 'f' });
+      for (const sk of f.skins || []) out.push({ key: sk.art, src: `images/${sk.art}.png`, name: sk.display || sk.name, sub: f.name, kind: 'f', no: f.no });
+      if (f.forms) for (const [fn, fm] of Object.entries(f.forms)) out.push({ key: fm.art, src: `images/${fm.art}.png`, name: fn, sub: f.name, kind: 'f', no: f.no });
     }
     return out;
   }
@@ -62,7 +62,9 @@
     const F = window.SSBU.focus();
     document.querySelectorAll('#stTabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === st.tab));
     const q = st.q.toLowerCase();
-    const list = images().filter((i) => (!q || i.name.toLowerCase().includes(q) || i.sub.toLowerCase().includes(q)) && (!st.edited || F[i.key]));
+    const byName = window.SSBU.sortBy() === 'name';
+    const list = images().filter((i) => (!q || i.name.toLowerCase().includes(q) || i.sub.toLowerCase().includes(q)) && (!st.edited || F[i.key]))
+      .sort((a, b) => (byName ? a.name.localeCompare(b.name) : (a.no ?? 9999) - (b.no ?? 9999) || a.sub.localeCompare(b.sub) || a.name.localeCompare(b.name)));
     $('#stGrid').innerHTML = list.map((i) => `<div class="gcell ${i.key === st.key ? 'focus' : ''} ${F[i.key] ? 'edited' : ''}" data-key="${esc(i.key)}">
       <div class="portrait ${i.kind === 's' ? 'spP' : ''}"><img src="${esc(i.src)}" style="${F[i.key] ? styleOf(F[i.key], i.key) : ''}" alt="" onerror="this.remove()"></div>
       <div class="nm">${esc(i.name)}</div>${F[i.key] ? '<span class="skinct">✎</span>' : ''}</div>`).join('') || '<p class="muted">Nothing here.</p>';
