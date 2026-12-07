@@ -22,7 +22,8 @@ function cleanFocus(obj) {
   const out = {};
   for (const [k, v] of Object.entries(obj || {})) {
     if (!KEY_RE.test(k) || !v || typeof v !== 'object') continue;
-    out[k] = { x: Math.round(clampN(v.x, 0, 100, 50) * 10) / 10, y: Math.round(clampN(v.y, 0, 100, 50) * 10) / 10, z: Math.round(clampN(v.z, 1, 4, 1) * 100) / 100 };
+    out[k] = { x: Math.round(clampN(v.x, 0, 100, 50) * 10) / 10, y: Math.round(clampN(v.y, 0, 100, 50) * 10) / 10, z: Math.round(clampN(v.z, 0.3, 4, 1) * 100) / 100 };
+    if (v.k != null) out[k].k = Math.round(clampN(v.k, 1, 4, 1) * 1000) / 1000;
   }
   return out;
 }

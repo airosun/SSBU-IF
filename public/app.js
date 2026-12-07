@@ -29,10 +29,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * speed));
 function initials(n) { return n.split(/\s+/).map((w) => w[0]).join('').slice(0, 2); }
 // sprite focus (set in the Studio): zoom toward a point of the image
 let FOCUS = {};
-function focusStyle(key) {
-  const f = FOCUS[key];
-  return f ? `object-position:${f.x}% ${f.y}%;transform:scale(${f.z});transform-origin:${f.x}% ${f.y}%` : '';
+// z >= 1 zooms in on a cover-cropped image; z < 1 zooms out from the whole image (fit inside),
+// where k = how much bigger "cover" is than "fit inside" for that image, so z = 1 looks the same either way.
+function focusCSS(key, f) {
+  if (!f) return '';
+  const spirit = key.startsWith('spirit:');
+  if (!spirit && f.z < 1) return `object-fit:contain;object-position:${f.x}% ${f.y}%;transform:scale(${(f.z * (f.k || 1)).toFixed(3)});transform-origin:${f.x}% ${f.y}%`;
+  return `object-position:${f.x}% ${f.y}%;transform:scale(${f.z});transform-origin:${f.x}% ${f.y}%`;
 }
+window.focusCSS = focusCSS;
+function focusStyle(key) { return focusCSS(key, FOCUS[key]); }
 function portrait(f) { return `<div class="portrait"><img src="images/${f.art}.png" style="${focusStyle(f.art)}" alt="" onerror="this.remove()"></div>`; }
 function spiritImg(a) { return `<img src="images/spirits/${a.img}" style="${focusStyle('spirit:' + a.id)}" alt="" onerror="this.remove()">`; }
 function spiritIcon(a) { return `<span class="sicon t-${a.type}">${spiritImg(a)}</span>`; }

@@ -41,7 +41,8 @@
     return out;
   }
   const defOf = (kind) => (kind === 's' ? { x: 50, y: 50, z: 1 } : { x: 50, y: 20, z: 1 });
-  const styleOf = (f) => `object-position:${f.x}% ${f.y}%;transform:scale(${f.z});transform-origin:${f.x}% ${f.y}%`;
+  const styleOf = (f, key) => window.focusCSS(key || st.key || '', f);
+  const same = (a, b) => ['x', 'y', 'z'].every((k) => Math.abs((a[k] || 0) - (b[k] || 0)) < 1e-6);
   const cur = () => images().find((i) => i.key === st.key) || st.item;
 
   function renderList() {
@@ -50,7 +51,7 @@
     const q = st.q.toLowerCase();
     const list = images().filter((i) => (!q || i.name.toLowerCase().includes(q) || i.sub.toLowerCase().includes(q)) && (!st.edited || F[i.key]));
     $('#stGrid').innerHTML = list.map((i) => `<div class="gcell ${i.key === st.key ? 'focus' : ''} ${F[i.key] ? 'edited' : ''}" data-key="${esc(i.key)}">
-      <div class="portrait ${i.kind === 's' ? 'spP' : ''}"><img src="${esc(i.src)}" style="${F[i.key] ? styleOf(F[i.key]) : ''}" alt="" onerror="this.remove()"></div>
+      <div class="portrait ${i.kind === 's' ? 'spP' : ''}"><img src="${esc(i.src)}" style="${F[i.key] ? styleOf(F[i.key], i.key) : ''}" alt="" onerror="this.remove()"></div>
       <div class="nm">${esc(i.name)}</div>${F[i.key] ? '<span class="skinct">✎</span>' : ''}</div>`).join('') || '<p class="muted">Nothing here.</p>';
     $('#stGrid').querySelectorAll('.gcell').forEach((c) => c.onclick = () => select(c.dataset.key));
   }
@@ -61,6 +62,10 @@
     st.key = key; st.item = item;
     const F = window.SSBU.focus();
     st.draft = { ...(F[key] || defOf(item.kind)) };
+    // how much bigger cover-fit is than fit-inside for this image (lets zoom go below 1x without cropping)
+    const im = new Image();
+    im.onload = () => { if (st.key === key) { st.draft.k = Math.round((Math.max(im.naturalWidth, im.naturalHeight) / Math.min(im.naturalWidth, im.naturalHeight)) * 1000) / 1000; refresh(); } };
+    im.src = item.src;
     renderEditor(); renderList();
     $('#stEditor').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
@@ -82,13 +87,13 @@
     if (!item) { ed.innerHTML = lockHTML() + '<p class="muted">Pick an image below to adjust how it\'s framed.</p>'; bindLock(); return; }
     const f = st.draft;
     const saved = window.SSBU.focus()[item.key];
-    const dirty = JSON.stringify(saved || defOf(item.kind)) !== JSON.stringify(f);
+    const dirty = !same(saved || defOf(item.kind), f);
     ed.innerHTML = lockHTML() + `<div class="stHead"><div><b>${esc(item.name)}</b> <span class="muted">${esc(item.sub)}</span></div><span class="stState ${dirty ? 'dirty' : ''}">${dirty ? 'Unsaved' : saved ? 'Saved' : 'Default'}</span></div>
       <div class="stMain">
         <div class="stStage"><div class="portrait ${item.kind === 's' ? 'spP' : ''}" id="stDrag"><img src="${esc(item.src)}" style="${styleOf(f)}" alt="" draggable="false"></div>
-          <i class="stDot" style="left:${f.x}%;top:${f.y}%"></i><div class="stTip">Drag to move the focus · scroll or use the slider to zoom</div></div>
+          <i class="stDot" style="left:${f.x}%;top:${f.y}%"></i><div class="stTip">Drag to move the focus · scroll or use the slider to zoom (below 1× fits the whole sprite)</div></div>
         <div class="stCtl">
-          <label>Zoom <b>${f.z.toFixed(2)}×</b><input type="range" min="1" max="3" step="0.01" value="${f.z}" data-k="z"></label>
+          <label>Zoom <b>${f.z.toFixed(2)}×</b><input type="range" min="0.4" max="3" step="0.01" value="${f.z}" data-k="z"></label>
           <label>Focus X <b>${Math.round(f.x)}%</b><input type="range" min="0" max="100" step="0.5" value="${f.x}" data-k="x"></label>
           <label>Focus Y <b>${Math.round(f.y)}%</b><input type="range" min="0" max="100" step="0.5" value="${f.y}" data-k="y"></label>
           <div class="stBtns"><button id="stReset" ${unlocked ? '' : 'disabled'}>Reset</button><button class="big" id="stSave" ${dirty && unlocked ? '' : 'disabled'}>${unlocked ? 'Save' : 'Locked'}</button></div>
@@ -113,7 +118,7 @@
       refresh();
     };
     stage.onpointerup = stage.onpointercancel = () => { drag = null; };
-    stage.onwheel = (e) => { e.preventDefault(); st.draft.z = Math.min(3, Math.max(1, st.draft.z - e.deltaY * 0.0015)); refresh(); };
+    stage.onwheel = (e) => { e.preventDefault(); st.draft.z = Math.min(3, Math.max(0.4, st.draft.z - e.deltaY * 0.0015)); refresh(); };
   }
   // update without rebuilding (keeps the drag / slider alive)
   function refresh() {
@@ -123,7 +128,7 @@
     const dot = $('#stEditor .stDot'); if (dot) { dot.style.left = f.x + '%'; dot.style.top = f.y + '%'; }
     $('#stEditor').querySelectorAll('input[type=range]').forEach((r) => { r.value = f[r.dataset.k]; r.previousElementSibling.textContent = r.dataset.k === 'z' ? f.z.toFixed(2) + '×' : Math.round(f[r.dataset.k]) + '%'; });
     const saved = window.SSBU.focus()[item.key];
-    const dirty = JSON.stringify(saved || defOf(item.kind)) !== JSON.stringify(f);
+    const dirty = !same(saved || defOf(item.kind), f);
     const s = $('#stEditor .stState'); s.textContent = dirty ? 'Unsaved' : saved ? 'Saved' : 'Default'; s.classList.toggle('dirty', dirty);
     $('#stSave').disabled = !dirty || !unlocked;
   }
