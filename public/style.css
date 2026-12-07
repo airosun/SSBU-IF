@@ -441,10 +441,9 @@ button.big.danger { background: linear-gradient(180deg, #ff6b81, #e8344f); color
   #app { max-width: 1200px; }
   #builder .team { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
-  #battle { display: flex; flex-direction: column; }
-  #battle .bWrap { display: contents; }
   #battle > .bMain { display: flex; flex-direction: column; gap: 4px; }
-  #battle { display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto 1fr auto; column-gap: 12px; min-height: 100vh; }
+  #battle.active { display: grid; }
+  #battle { grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto 1fr auto; column-gap: 12px; min-height: 100vh; }
   #battle > .bar:first-child { grid-column: 1 / -1; }
   #battle > .bMain { grid-column: 1; grid-row: 2; padding-top: 8px; }
   #battle > .bSide { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; padding: 8px 12px 0 0; min-height: 0; }
@@ -474,3 +473,4 @@ button.big.danger { background: linear-gradient(180deg, #ff6b81, #e8344f); color
 .stLock.on { color: var(--good); }
 .stLock form { display: flex; gap: 6px; flex: 1; min-width: 200px; }
 .stLock input { padding: 6px 10px; font-size: 13px; }
+.stLock.warn { color: var(--accent); background: #2e260f; }

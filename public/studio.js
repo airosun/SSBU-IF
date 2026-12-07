@@ -5,6 +5,12 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const st = { tab: 'f', q: '', edited: false, key: null, draft: null, back: 'home' };
   let studioKey = localStorage.getItem('ssbuif-studio-key') || '';
+  let durable = true;
+  fetch('/api/focus/status').then((r) => r.json()).then((s) => { durable = !!s.durable; }).catch(() => {});
+  // every save is also kept on this device, so edits can be put back if the server loses them
+  const BK = 'ssbuif-focus-backup';
+  const backup = () => { try { return JSON.parse(localStorage.getItem(BK) || '{}'); } catch (e) { return {}; } };
+  const missing = () => { const F = window.SSBU.focus(), b = backup(); return Object.keys(b).filter((k) => JSON.stringify(F[k]) !== JSON.stringify(b[k])); };
   let unlocked = false;
   async function checkKey(k) {
     const r = await fetch('/api/focus/check', { method: 'POST', headers: { 'x-studio-key': k } });
@@ -12,8 +18,9 @@
     if (!r.ok) throw new Error(j.error || 'Wrong key.');
   }
   function lockHTML() {
+    const miss = unlocked ? missing() : [];
     return unlocked
-      ? `<div class="stLock on"><span>🔓 Editing unlocked</span><button class="ghost small" id="stLockBtn">Lock</button></div>`
+      ? `<div class="stLock on"><span>🔓 Editing unlocked</span><button class="ghost small" id="stLockBtn">Lock</button></div>${miss.length ? `<div class="stLock warn"><span>${miss.length} of your saved edit${miss.length === 1 ? ' is' : 's are'} missing on the server.</span><button class="small" id="stRestore">Restore from this device</button></div>` : ''}${durable ? '' : '<div class="stLock warn"><span>The server has no database yet, so saves are lost when it restarts. This device keeps a backup.</span></div>'}`
       : `<div class="stLock"><span>🔒 Enter the studio key to save changes</span><form id="stKeyForm"><input type="password" id="stKey" placeholder="Studio key" autocomplete="current-password"><button class="small">Unlock</button></form></div>`;
   }
   function bindLock() {
@@ -23,6 +30,12 @@
       const k = $('#stKey').value.trim(); if (!k) return;
       try { await checkKey(k); studioKey = k; unlocked = true; localStorage.setItem('ssbuif-studio-key', k); window.SSBU.toast('Unlocked', true); renderEditor(); }
       catch (err) { window.SSBU.toast(err.message); }
+    };
+    const rs = $('#stRestore');
+    if (rs) rs.onclick = async () => {
+      const b = backup(), all = {};
+      for (const k of missing()) { if (b[k]) all[k] = b[k]; }
+      try { await post({ merge: true, all }); window.SSBU.toast('Restored', true); renderEditor(); renderList(); } catch (err) { window.SSBU.toast(err.message); }
     };
     const b = $('#stLockBtn');
     if (b) b.onclick = () => { unlocked = false; studioKey = ''; localStorage.removeItem('ssbuif-studio-key'); renderEditor(); };
@@ -137,6 +150,12 @@
     const j = await r.json().catch(() => ({}));
     if (r.status === 401) { unlocked = false; studioKey = ''; localStorage.removeItem('ssbuif-studio-key'); renderEditor(); }
     if (!r.ok) throw new Error(j.error || 'Save failed');
+    const bk = backup();
+    if (body.replace) Object.keys(bk).forEach((k) => delete bk[k]);
+    if (body.reset) delete bk[body.key];
+    else if (body.key) bk[body.key] = j.focus[body.key];
+    if (body.replace || body.merge) Object.assign(bk, j.focus);
+    localStorage.setItem(BK, JSON.stringify(bk));
     window.SSBU.setFocus(j.focus);
   }
   async function save(reset) {

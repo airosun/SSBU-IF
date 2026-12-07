@@ -12,10 +12,10 @@ app.get('/api/data', (req, res) => res.json({ fighters, assists, statuses }));
 app.get('/healthz', (req, res) => res.send('ok'));
 
 // ---- Sprite Studio: per-image focus (zoom + focal point) ----
-const fs = require('fs');
-const FOCUS_FILE = path.join(__dirname, 'data', 'focus.json');
+const store = require('./src/store');
 let FOCUS = {};
-try { FOCUS = JSON.parse(fs.readFileSync(FOCUS_FILE, 'utf8')); } catch (e) { FOCUS = {}; }
+let focusReady = store.load().then((f) => { FOCUS = cleanFocus(f); console.log(`Focus: ${Object.keys(FOCUS).length} entries (${store.durable ? 'database' : 'file only, lost on restart'})`); })
+  .catch((e) => { console.error('Focus load failed:', e.message); });
 const KEY_RE = /^(spirit:)?[A-Za-z0-9_\-/]{1,80}$/;
 const clampN = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
 function cleanFocus(obj) {
@@ -27,11 +27,10 @@ function cleanFocus(obj) {
   }
   return out;
 }
-function saveFocus() {
-  try { fs.writeFileSync(FOCUS_FILE, JSON.stringify(FOCUS, null, 1)); } catch (e) { console.error('focus save failed', e.message); }
-}
+function saveFocus() { store.saveFile(FOCUS); }
 app.use('/api/focus', express.json({ limit: '200kb' }));
-app.get('/api/focus', (req, res) => res.json(FOCUS));
+app.get('/api/focus', async (req, res) => { await focusReady; res.json(FOCUS); });
+app.get('/api/focus/status', (req, res) => res.json({ durable: store.durable, locked: !process.env.STUDIO_KEY }));
 // Saving needs the STUDIO_KEY env var; with none set, the Studio is read-only.
 const crypto = require('crypto');
 function keyOk(req) {
@@ -55,16 +54,23 @@ app.post('/api/focus/check', (req, res) => {
   if (!keyOk(req)) { tries.get(req.ip).n++; return res.status(401).json({ error: 'Wrong key.' }); }
   res.json({ ok: true });
 });
-app.post('/api/focus', (req, res) => {
+app.post('/api/focus', async (req, res) => {
+  await focusReady;
   if (!process.env.STUDIO_KEY) return res.status(503).json({ error: 'Saving is turned off: no STUDIO_KEY is set on the server.' });
   if (limited(req)) return res.status(429).json({ error: 'Too many tries. Wait a few minutes.' });
   if (!keyOk(req)) { tries.get(req.ip).n++; return res.status(401).json({ error: 'Wrong key.' }); }
   const b = req.body || {};
-  if (b.replace && typeof b.all === 'object') FOCUS = cleanFocus(b.all); // import a whole file
-  else if (typeof b.key === 'string' && KEY_RE.test(b.key)) {
-    if (b.reset) delete FOCUS[b.key];
-    else FOCUS[b.key] = cleanFocus({ [b.key]: b })[b.key];
-  } else return res.status(400).json({ error: 'Bad focus entry.' });
+  try {
+    if (b.replace && typeof b.all === 'object') { FOCUS = cleanFocus(b.all); await store.replaceAll(FOCUS); } // import a whole file
+    else if (b.merge && typeof b.all === 'object') { const add = cleanFocus(b.all); for (const [k, v] of Object.entries(add)) { FOCUS[k] = v; await store.set(k, v); } } // restore a device backup
+    else if (typeof b.key === 'string' && KEY_RE.test(b.key)) {
+      if (b.reset) { delete FOCUS[b.key]; await store.del(b.key); }
+      else { FOCUS[b.key] = cleanFocus({ [b.key]: b })[b.key]; await store.set(b.key, FOCUS[b.key]); }
+    } else return res.status(400).json({ error: 'Bad focus entry.' });
+  } catch (e) {
+    console.error('Focus save failed:', e.message);
+    return res.status(500).json({ error: 'Could not save to the database. Try again.' });
+  }
   saveFocus();
   io.emit('focus', FOCUS);
   res.json({ ok: true, focus: FOCUS });
