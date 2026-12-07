@@ -33,7 +33,7 @@ function calcStats(fid, form, aid, scale) {
     },
   };
 }
-function makeUnit(st, fid, aid, side, scale = 1, startForm = null) {
+function makeUnit(st, fid, aid, side, scale = 1, startForm = null, skin = null) {
   const fd = fighters[fid];
   const form = fd.forms ? (fd.forms[startForm] ? startForm : fd.startForm) : null;
   const f = formOf(fid, form);
@@ -41,7 +41,7 @@ function makeUnit(st, fid, aid, side, scale = 1, startForm = null) {
   const sb = a && a.series === f.series;
   const { maxHp, base } = calcStats(fid, form, aid, scale);
   return {
-    uid: 'u' + (++st.uidSeq), fid, form, scale, aid: a ? aid : null, fx: a ? a.effect : null, side,
+    uid: 'u' + (++st.uidSeq), fid, form, skin: fd.skins && fd.skins.some((x) => x.id === skin) ? skin : null, scale, aid: a ? aid : null, fx: a ? a.effect : null, side,
     maxHp, hp: maxHp,
     base,
     cd: a && a.effect === 'cd_reduce' && sb ? 0 : f.skill.startCd, fsCd: 0, gauge: 0,
@@ -55,7 +55,7 @@ function makeUnit(st, fid, aid, side, scale = 1, startForm = null) {
 function makeSide(st, name, team, side, opts = {}) {
   const units = {}, order = [];
   for (const t of team) {
-    const u = makeUnit(st, t.fid, t.aid, side, opts.scale || 1, t.form);
+    const u = makeUnit(st, t.fid, t.aid, side, opts.scale || 1, t.form, t.skin);
     units[u.uid] = u; order.push(u.uid);
   }
   const slots = [null, null, null, null, null];
@@ -71,6 +71,7 @@ function validateTeam(team) {
     if (!fighters[t.fid]) return 'Unknown fighter.';
     if (seenF.has(t.fid)) return 'Each fighter can only be picked once.';
     if (t.form && !(fighters[t.fid].forms && fighters[t.fid].forms[t.form])) return 'Unknown starting form.';
+    if (t.skin && !(fighters[t.fid].skins || []).some((x) => x.id === t.skin)) return 'Unknown costume.';
     seenF.add(t.fid);
     if (t.aid) {
       if (!assists[t.aid]) return 'Unknown Spirit.';
@@ -84,7 +85,10 @@ function validateTeam(team) {
 function randomTeam(n, excludeF = []) {
   const fids = shuffle(Object.keys(fighters).filter((f) => !excludeF.includes(f))).slice(0, n);
   const aids = shuffle(Object.keys(assists));
-  return fids.map((fid, i) => ({ fid, aid: aids[i] }));
+  return fids.map((fid, i) => {
+    const sk = fighters[fid].skins || [];
+    return { fid, aid: aids[i], skin: sk.length && Math.random() < 0.35 ? sk[Math.floor(Math.random() * sk.length)].id : null };
+  });
 }
 
 function newGame({ mode, names, teams, placements, difficulty }) {
@@ -165,7 +169,7 @@ function snapshot(st) {
     sides: st.sides.map((s) => ({
       name: s.name, slots: s.slots.slice(), bench: s.bench.slice(), stacks: clone(s.stacks || {}), meter: s.meter, swapCd: s.swapCd, actions: clone(s.actions || {}),
       units: Object.fromEntries(Object.values(s.units).map((u) => [u.uid, {
-        uid: u.uid, fid: u.fid, form: u.form, aid: u.aid, side: u.side, hp: u.hp, maxHp: u.maxHp, ko: u.ko, statuses: { ...u.statuses },
+        uid: u.uid, fid: u.fid, form: u.form, skin: u.skin, aid: u.aid, side: u.side, hp: u.hp, maxHp: u.maxHp, ko: u.ko, statuses: { ...u.statuses },
         breakCount: u.breakCount, cd: u.cd, fsCd: u.fsCd, gauge: u.gauge, timed: clone(u.timed), guards: u.guards.slice(), c4: !!u.c4,
         next: { ...u.next },
       }])),
@@ -243,7 +247,7 @@ const name = (u) => F(u).name;
 const addMeter = (st, side, n) => { if (st.mode === 'pve' && side === 1) return; st.sides[side].meter = Math.min(METER.max, st.sides[side].meter + n); };
 function stats(st, u) {
   st.stats = st.stats || {};
-  return st.stats[u.uid] || (st.stats[u.uid] = { fid: u.fid, aid: u.aid, side: u.side, wave: st.wave || 0, dealt: 0, taken: 0, healed: 0, kos: 0, skills: 0, fs: 0 });
+  return st.stats[u.uid] || (st.stats[u.uid] = { fid: u.fid, skin: u.skin, aid: u.aid, side: u.side, wave: st.wave || 0, dealt: 0, taken: 0, healed: 0, kos: 0, skills: 0, fs: 0 });
 }
 const healUnit = (st, u, amt) => {
   if (u.ko) return 0;

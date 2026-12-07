@@ -24,6 +24,7 @@
           </select>
           <button id="btnPve" class="big alt">Play vs CPU (3 waves)</button>
         </div>
+        <button id="btnDex" class="ghost">Dex · fighters &amp; Spirits</button>
         <button id="btnHow" class="ghost">How to play</button>
       </div>
     </section>
@@ -33,6 +34,7 @@
       <header class="bar">
         <button class="ghost small" id="btnLeave">✕</button>
         <div class="title">Build your team <span id="roomInfo"></span></div>
+        <button class="ghost small" id="btnDex2">Dex</button>
         <button class="small" id="btnRandom">Random</button>
       </header>
       <div id="lobby" class="lobby"></div>
@@ -40,6 +42,22 @@
       <div class="detail" id="fDetail"><p class="muted">Tap a fighter to see their kit. Your first 3 picks start on the field; picks 4–6 wait on the bench.</p></div>
       <div class="grid" id="fGrid"></div>
       <footer class="bar bottom"><button id="btnReady" class="big">Ready</button></footer>
+    </section>
+
+    <!-- DEX -->
+    <section id="dex" class="screen">
+      <header class="bar">
+        <button class="ghost small" id="btnDexBack">←</button>
+        <div class="title">Dex <span class="muted" id="dexCount"></span></div>
+        <span style="width:36px"></span>
+      </header>
+      <div class="seg" id="dexTabs"><button data-tab="f" class="on">Fighters</button><button data-tab="s">Spirits</button></div>
+      <input id="dexSearch" class="dexSearch" placeholder="Search name or series">
+      <div class="typeFilter" id="dexTypes">
+        <button data-type="Attack"><i class="tdot t-Attack"></i>Attack</button><button data-type="Grab"><i class="tdot t-Grab"></i>Grab</button><button data-type="Shield"><i class="tdot t-Shield"></i>Shield</button><button data-type="Light"><i class="tdot t-Light"></i>Light</button><button data-type="Dark"><i class="tdot t-Dark"></i>Dark</button>
+      </div>
+      <div class="grid" id="dexGrid"></div>
+      <div class="overlay" id="dexSheet"><div class="sheet dexEntry"></div></div>
     </section>
 
     <!-- BATTLE -->

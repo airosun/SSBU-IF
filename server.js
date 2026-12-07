@@ -106,7 +106,7 @@ io.on('connection', (socket) => {
     const err = engine.validateTeam(team);
     if (err) return fail(err);
     const pl = Array.isArray(placement) && placement.length === 3 && new Set(placement).size === 3 && placement.every((c) => Number.isInteger(c) && c >= 0 && c < 5) ? placement : [0, 2, 4];
-    f.room.players[f.i].team = team.map((t) => ({ fid: t.fid, aid: t.aid || null, form: t.form || null }));
+    f.room.players[f.i].team = team.map((t) => ({ fid: t.fid, aid: t.aid || null, form: t.form || null, skin: t.skin || null }));
     f.room.players[f.i].placement = pl;
     emitRoom(f.room);
     maybeStart(f.room);

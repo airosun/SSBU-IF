@@ -641,9 +641,27 @@ const SKILL_NAMES = {
   soul: 'Underworld Soul',
 };
 for (const a of Object.values(assists)) a.skillName = SKILL_NAMES[a.effect] || a.name;
+// Spirit image file (public/images/spirits/<id>.webp|png|jpg)
+{
+  const fs = require('fs'), path = require('path');
+  const dir = path.join(__dirname, '..', 'public', 'images', 'spirits');
+  let files = [];
+  try { files = fs.readdirSync(dir); } catch (e) { /* no folder */ }
+  for (const a of Object.values(assists)) a.img = files.find((f) => f.replace(/\.[^.]+$/, '') === a.art) || null;
+}
 const TYPE_BONUS = 1.5; // a Spirit whose type matches its fighter gives +50% of its stat boost
 
 const statuses = {};
 for (const [id, s] of Object.entries(STATUSES)) statuses[id] = { id, name: s[0], text: s[1], turns: s[2] };
 
+// alternate costumes (data/skins.json, art in public/images/skins)
+{
+  let SK = {};
+  try { SK = require('../data/skins.json'); } catch (e) { /* none */ }
+  const defs = SK._defaults || {};
+  for (const f of Object.values(fighters)) {
+    f.skins = (SK[f.id] || []).map((x) => ({ id: x.id, name: x.name, display: x.display || null, art: x.art }));
+    f.defaultSkin = defs[f.id] || 'Default';
+  }
+}
 module.exports = { fighters, assists, statuses, HP_SCALE, TYPE_BONUS, formOf };

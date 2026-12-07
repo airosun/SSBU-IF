@@ -23,3 +23,8 @@ npm run sim      # CPU-vs-CPU balance sim
 ```
 
 Deploys to Render with `render.yaml` (free web service).
+
+## Dex and costumes
+- **Dex** (home screen or the builder header): every fighter and Spirit with stats, attack ranges (normal / skill / Final Smash), skills, costumes and same-series links.
+- Alternate costumes live in `data/skins.json` with art in `public/images/skins/`. Pick one per fighter in the team builder.
+- Spirit art: `public/images/spirits/<spirit id>.webp|png|jpg`.
