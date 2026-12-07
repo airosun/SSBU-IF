@@ -529,3 +529,9 @@ button.big.danger { background: linear-gradient(180deg, #ff6b81, #e8344f); color
 .foeSpirit { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; }
 .foeSpirit .sicon { width: 28px; height: 28px; flex: none; }
 .sicon.q { display: inline-grid; place-items: center; background: var(--bg2); border: 1px dashed var(--line); color: var(--muted); font-weight: 900; border-radius: 50%; }
+
+.lobbyRow { display: flex; align-items: center; gap: 8px; padding-right: 12px; }
+.lobbyRow .lobby { flex: 1; min-width: 0; }
+#btnClear { flex: none; margin-top: 8px; }
+#btnClear.danger { border-color: #e8344f; color: #ff6b81; }
+#btnClear:disabled { opacity: .4; }

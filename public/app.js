@@ -157,11 +157,25 @@ function renderBuilder() {
   const ready = me && me.ready;
   $('#btnReady').textContent = ready ? 'Waiting for opponent…' : team.length < 3 ? `Pick ${3 - team.length} more` : 'Ready';
   $('#btnReady').disabled = ready || team.length < 3;
+  $('#btnClear').disabled = ready || !team.length;
 }
 const bfilter = { q: '', type: '' };
 $('#fSearch').oninput = (e) => { bfilter.q = e.target.value; renderBuilder(); };
 document.querySelectorAll('#fTypes button').forEach((b) => b.onclick = () => { bfilter.type = bfilter.type === b.dataset.type ? '' : b.dataset.type; renderBuilder(); });
 function saveTeam() { localStorage.setItem('ssbuif-team', JSON.stringify(team)); }
+// Clear team: second tap within 3s confirms
+let clearArm = null;
+$('#btnClear').onclick = () => {
+  const b = $('#btnClear');
+  if (!team.length) return;
+  if (!clearArm) {
+    b.textContent = 'Tap again to clear'; b.classList.add('danger');
+    clearArm = setTimeout(() => { clearArm = null; b.textContent = 'Clear team'; b.classList.remove('danger'); }, 3000);
+    return;
+  }
+  clearTimeout(clearArm); clearArm = null; b.textContent = 'Clear team'; b.classList.remove('danger');
+  team = []; focusF = null; saveTeam(); renderBuilder(); toast('Team cleared', true);
+};
 $('#btnRandom').onclick = () => {
   const fs = Object.keys(DATA.fighters).sort(() => Math.random() - .5).slice(0, 6);
   const as = Object.keys(DATA.assists).sort(() => Math.random() - .5);
