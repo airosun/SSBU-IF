@@ -48,12 +48,14 @@ function focusCSS(key, f) {
 }
 window.focusCSS = focusCSS;
 function focusStyle(key) { return focusCSS(key, FOCUS[key]); }
-function portrait(f) { return `<div class="portrait"><img src="images/${f.art}.png" style="${focusStyle(f.art)}" alt="" onerror="this.remove()"></div>`; }
+const imgSrc = (f) => `images/${f.img || f.art + '.png'}`;
+function portrait(f) { return `<div class="portrait ${f.boss ? 'bossP' : ''}"><img src="${imgSrc(f)}" style="${focusStyle(f.art)}" alt="" onerror="this.remove()"></div>`; }
 function spiritImg(a) { return `<img src="images/spirits/${a.img}" style="${focusStyle('spirit:' + a.id)}" alt="" onerror="this.remove()">`; }
 function spiritIcon(a) { return `<span class="sicon t-${a.type}">${spiritImg(a)}</span>`; }
 const skinOf = (fid, sid) => (sid && (DATA.fighters[fid].skins || []).find((x) => x.id === sid)) || null;
 // fighter data for a unit/team entry, with its form and costume applied
 function FD(u) {
+  if (DATA.bosses && DATA.bosses[u.fid]) { const b = DATA.bosses[u.fid]; return u.phase === 2 && b.p2name ? { ...b, name: b.p2name } : b; }
   const f = DATA.fighters[u.fid];
   const sk = skinOf(u.fid, u.skin);
   if (!f.forms) return sk ? { ...f, art: sk.art, name: sk.display || f.name } : f;
@@ -93,6 +95,7 @@ fetch('/api/data').then((r) => r.json()).then((d) => {
 $('#btnCreate').onclick = () => socket.emit('create', { name: myName(), token, mode: 'pvp' });
 $('#btnJoin').onclick = () => { const c = $('#joinCode').value.trim().toUpperCase(); if (c.length !== 4) return toast('Enter the 4-letter room code.'); socket.emit('join', { code: c, name: myName(), token }); };
 $('#btnPve').onclick = () => socket.emit('create', { name: myName(), token, mode: 'pve', difficulty: $('#difficulty').value });
+$('#btnRush').onclick = () => socket.emit('create', { name: myName(), token, mode: 'pve', difficulty: 'rush' });
 $('#btnHow').onclick = () => $('#how').classList.add('open');
 $('#btnHowClose').onclick = () => $('#how').classList.remove('open');
 const leave = () => { socket.emit('leave'); sessionStorage.removeItem('ssbuif-room'); room = null; view = null; queue = []; seenKey = ''; show('home'); $('#result').classList.remove('open'); };
@@ -209,7 +212,13 @@ const stacksOf = (sideIdx) => (sideIdx === you && plan && isMyTurn() ? plan.stac
 const leaderOfUid = (sideIdx, uid) => { for (const [b, ps] of Object.entries(stacksOf(sideIdx))) if (ps.includes(uid)) return b; return null; };
 const benchOf = (sideIdx) => (sideIdx === you && plan && isMyTurn() ? plan.bench : sideOf(sideIdx).bench);
 const colIn = (sideIdx, uid) => { const i = slotsOf(sideIdx).indexOf(uid); if (i >= 0) return i; const l = leaderOfUid(sideIdx, uid); return l ? slotsOf(sideIdx).indexOf(l) : -1; };
-function enemyAt(col) { if (col < 0 || col > 4) return null; const s = sideOf(1 - you); const uid = s.slots[col]; return uid && !s.units[uid].ko ? s.units[uid] : null; }
+function bossOf(sideIdx) { const s = sideOf(sideIdx); const b = s && s.boss && s.units[s.boss]; return b && !b.ko ? b : null; }
+function enemyAt(col) {
+  if (col < 0 || col > 4) return null;
+  const s = sideOf(1 - you); const uid = s.slots[col];
+  if (uid && !s.units[uid].ko) return s.units[uid];
+  const b = bossOf(1 - you); return b && col >= 1 && col <= 3 ? b : null;
+}
 
 function resetPlan() {
   plan = null; sel = null; mode = null;
@@ -302,7 +311,7 @@ function render() {
   const selU = sel ? me.units[sel] : null;
   if (!selU || selU.ko) sel = null;
   const turnTxt = view.phase === 'over' ? 'Battle over' : playing ? 'Playing…' : view.active === you ? 'Your turn' : `${esc(en.name)}'s turn`;
-  $('#turnInfo').innerHTML = `${turnTxt} <span class="muted" style="font-weight:400">· T${view.turn}${view.mode === 'pve' ? ` · Wave ${view.wave}/${view.waves}` : ''}</span>`;
+  $('#turnInfo').innerHTML = `${turnTxt} <span class="muted" style="font-weight:400">· T${view.turn}${view.mode === 'pve' ? (view.rush ? ` · Boss ${view.wave}/${view.waves}` : ` · Wave ${view.wave}/${view.waves}`) : ''}</span>`;
   $('#enemyName').textContent = en.name;
   $('#myName').textContent = `${me.name} (you)`;
   $('#enemyMeter').innerHTML = view.mode === 'pve' ? '' : meterHTML(en, 0);
@@ -318,11 +327,22 @@ function render() {
     else for (const a of pat.arrows) tgts.push(...inSlot(c + OFF[a]).map((uid) => ({ uid, dir: { F: 'Front', L: 'Right', R: 'Left' }[a] })));
   }
 
-  const row = (sideIdx) => slotsOf(sideIdx).map((uid, c) => {
+  const boss = bossOf(1 - you);
+  const danger = new Set();
+  if (boss && boss.intent && !boss.flying) { if (boss.intent.kind === 'cols') (boss.intent.cols || []).forEach((c) => danger.add(c)); else if (boss.intent.kind === 'all') [0, 1, 2, 3, 4].forEach((c) => danger.add(c)); }
+  if (boss && boss.intent && boss.intent.id === 'dive') (boss.intent.cols || []).forEach((c) => danger.add(c));
+  const row = (sideIdx) => (sideIdx !== you && boss ? [0, 'B', 4] : slotsOf(sideIdx)).map((uid0, c0) => {
+    if (sideIdx !== you && boss) {
+      if (uid0 === 'B') return `<div class="slot bossSlot" data-col="2">${bossCardHTML(boss)}</div>`;
+      const c = uid0; const uid = sideOf(sideIdx).slots[c]; const u = uid ? sideOf(sideIdx).units[uid] : null;
+      return `<div class="slot ${u ? '' : 'empty'}" data-col="${c}">${u ? cardHTML(u, sideIdx) : ''}</div>`;
+    }
+    const uid = uid0, c = c0;
     const u = uid ? sideOf(sideIdx).units[uid] : null;
     const moveable = sideIdx === you && mode === 'move' ? 'moveable' : '';
     const minis = u ? (stacksOf(sideIdx)[uid] || []).map((pid, k) => miniHTML(sideOf(sideIdx).units[pid], k)).join('') : '';
-    return `<div class="slot ${u ? '' : 'empty'} ${moveable} ${minis ? 'stacked' : ''}" data-col="${c}">${u ? cardHTML(u, sideIdx) : ''}${minis}</div>`;
+    const dz = sideIdx === you && danger.has(c) ? `danger ${boss.intent.kind === 'all' ? 'dangerAll' : ''}` : '';
+    return `<div class="slot ${u ? '' : 'empty'} ${moveable} ${minis ? 'stacked' : ''} ${dz}" data-col="${c}">${u ? cardHTML(u, sideIdx) : ''}${minis}</div>`;
   }).join('');
   $('#enemyRow').innerHTML = row(1 - you);
   $('#myRow').innerHTML = row(you);
@@ -356,6 +376,7 @@ function render() {
   $('#myRow').querySelectorAll('.mcard').forEach((m) => m.onclick = (ev) => { ev.stopPropagation(); inspect = null; sel = sel === m.dataset.uid ? null : m.dataset.uid; mode = null; render(); });
   $('#enemyRow').querySelectorAll('.mcard').forEach((m) => m.onclick = (ev) => { ev.stopPropagation(); inspect = m.dataset.uid; sel = null; mode = null; render(); });
   $('#enemyRow').querySelectorAll('.slot').forEach((s) => s.onclick = () => { const uid = sideOf(1 - you).slots[+s.dataset.col]; if (uid) { inspect = uid; sel = null; mode = null; render(); } });
+  $('#enemyRow').classList.toggle('hasBoss', !!boss);
   $('#myBench').querySelectorAll('[data-bench]').forEach((b) => b.onclick = () => onBench(b.dataset.bench));
   $('#enemyBench').querySelectorAll('[data-bench]').forEach((b) => b.onclick = () => { inspect = b.dataset.bench; sel = null; render(); });
   renderPanel();
@@ -643,7 +664,7 @@ async function playStep(step) {
     const fsArt = actorU.fid === 'pt' ? f.baseArt : f.art; // Pokémon Trainer shows the Trainer; Pyra/Mythra shows whoever is out
     const fsWho = actorU.fid === 'pt' ? DATA.fighters.pt.name : actorU.fid === 'pyra' ? f.form : f.name;
     const o = $('#fsOverlay');
-    o.innerHTML = `<div class="fsWrap"><div class="fsPort" style="animation-duration:${1.9 * speed}s"><img src="images/${fsArt}.png" alt="" onerror="this.remove()"></div><div class="fsTitle">FINAL SMASH</div><div class="fsName">${esc(step.label)}</div><div class="fsWho">${esc(fsWho)}</div></div>`;
+    o.innerHTML = `<div class="fsWrap ${actorU.boss ? 'bossFs' : ''}"><div class="fsPort" style="animation-duration:${1.9 * speed}s"><img src="${actorU.boss ? imgSrc(f) : `images/${fsArt}.png`}" alt="" onerror="this.remove()"></div><div class="fsTitle">FINAL SMASH</div><div class="fsName">${esc(step.label)}</div><div class="fsWho">${esc(fsWho)}</div></div>`;
     o.classList.add('open');
     await wait(1900);
     o.classList.remove('open');
@@ -719,9 +740,9 @@ function statsHTML() {
       const u = sideOf(si).units[uid] || S[uid];
       const x = S[uid] || {};
       const fid = (u && u.fid) || x.fid;
-      if (!DATA.fighters[fid]) return '';
+      if (!DATA.fighters[fid] && !(DATA.bosses || {})[fid]) return '';
       const f0 = FD({ fid, skin: (u && u.skin) || x.skin });
-      const f = { ...f0, art: f0.baseArt || f0.art, name: DATA.fighters[fid].forms ? DATA.fighters[fid].name : f0.name };
+      const f = { ...f0, art: f0.baseArt || f0.art, name: DATA.fighters[fid] && DATA.fighters[fid].forms ? DATA.fighters[fid].name : f0.name };
       const ko = sideOf(si).units[uid] ? sideOf(si).units[uid].ko : true;
       const a = (u && u.aid) || x.aid;
       return { html: `<tr class="${ko ? 'ko' : ''}"><td class="who"><div class="whoIn">${portrait(f)}<span>${esc(f.name)}${x.wave && view.mode === 'pve' && si === 1 ? ` <i class="muted">W${x.wave}</i>` : ''}${a && DATA.assists[a] ? `<br><small class="muted">${esc(DATA.assists[a].name)}</small>` : ''}</span></div></td><td>${x.dealt || 0}</td><td>${x.taken || 0}</td><td>${x.healed || 0}</td><td>${x.kos || 0}</td><td>${x.skills || 0}</td><td>${x.fs || 0}</td></tr>`, dealt: x.dealt || 0 };
@@ -737,7 +758,10 @@ function renderResult() {
   if (!view || view.phase !== 'over') { r.classList.remove('open'); return; }
   const win = view.winner === you;
   const txt = view.winner === -1 ? 'DRAW' : win ? 'VICTORY' : 'DEFEAT';
-  const sub = view.mode === 'pve' ? (win ? `All ${view.waves} waves cleared!` : `Fell on wave ${view.wave}.`) : view.winner === -1 ? '' : `${esc(view.sides[view.winner].name)} wins!`;
+  const best = view.rush ? Math.max(view.bossesBeaten || 0, +(localStorage.getItem('ssbuif-rush-best') || 0)) : 0;
+  if (view.rush) localStorage.setItem('ssbuif-rush-best', best);
+  const sub = view.rush ? `${win ? 'Every boss defeated!' : `Bosses defeated: ${view.bossesBeaten || 0} of ${view.waves}.`} Best: ${best}.`
+    : view.mode === 'pve' ? (win ? `All ${view.waves} waves cleared!` : `Fell on wave ${view.wave}.`) : view.winner === -1 ? '' : `${esc(view.sides[view.winner].name)} wins!`;
   r.innerHTML = `<div class="sheet result"><div class="muted">GAME!</div><div class="big-t">${txt}</div><p>${sub}</p>${statsHTML()}<div class="stack"><button class="big" id="btnRematch">Rematch</button><button class="ghost" id="btnBoard">View board</button><button class="ghost" id="btnHome">Home</button></div></div>`;
   setTimeout(() => r.classList.add('open'), 600);
   $('#btnBoard').onclick = () => { r.classList.remove('open'); $('#btnResults').hidden = false; };
@@ -938,7 +962,18 @@ function renderFoes() {
   $('#foes .sheet').innerHTML = `<button class="ghost small dexClose" id="foesClose">✕</button>
     <h2 style="margin:0 0 2px">${esc(s.name || 'Opponent')}</h2><div class="muted" style="margin-bottom:10px">Spirits stay hidden until they activate.</div>
     ${rows.map(({ u, where }) => {
-      const f = FD(u), f0 = DATA.fighters[u.fid];
+      const f = FD(u), f0 = DATA.fighters[u.fid] || f;
+      if (u.boss) {
+        const mv = (m) => `<li><b>${esc(m.name)}</b> <span class="muted">${m.kind === 'cols' ? `${m.w} lane${m.w > 1 ? 's' : ''}` : m.kind === 'track' ? `${m.n} target${m.n > 1 ? 's' : ''}` : m.kind === 'all' ? 'every lane' : 'special'}${m.charge ? ' · charged' : ''}</span> — ${esc(m.text)}</li>`;
+        return `<div class="foeRow boss">
+          <div class="foeTop">${portrait(f)}<div><b>${esc(f.name)}</b> <span class="muted">Boss${u.phase === 2 ? ' · Phase 2' : ''}</span><div class="muted"><i class="tdot t-${f.type}"></i> ${f.type} · weak ${f.weak.toLowerCase()} · break ${f.break} · immune to Stun, Sleep, Freeze, Slow</div>
+          <div class="hpline"><span class="hpbar"><i style="width:${Math.max(0, Math.round((u.hp / u.maxHp) * 100))}%"></i></span><small>${u.hp}/${u.maxHp}</small></div></div></div>
+          <p class="intentLine">${intentText(u) || ''}</p>
+          <div class="dexSec">Moves</div><ul class="bossMoves">${f.p1.map(mv).join('')}</ul>
+          <div class="dexSec">Below half HP</div><ul class="bossMoves">${f.p2.map(mv).join('')}${f.dive ? mv(f.dive) : ''}</ul>
+          <div class="dexSec">Ultimate</div><ul class="bossMoves">${mv(f.ult)}</ul>
+        </div>`;
+      }
       const fin = (u.form && f0.forms && f0.forms[u.form].final) || f0.final;
       const a = u.aid && DATA.assists[u.aid];
       return `<div class="foeRow ${u.ko ? 'ko' : ''}">
@@ -956,3 +991,28 @@ function renderFoes() {
 }
 $('#btnFoes').onclick = () => { renderFoes(); $('#foes').classList.add('open'); };
 $('#foes').onclick = (e) => { if (e.target.id === 'foes') $('#foes').classList.remove('open'); };
+
+
+// ---------- Boss card ----------
+function intentText(b) {
+  const it = b.intent;
+  if (!it) return '';
+  if (b.flying) return `<b>Airborne</b> · out of reach — dives next turn`;
+  const where = it.kind === 'cols' ? `lane${it.cols.length > 1 ? 's' : ''} ${it.cols.map((c) => c + 1).join(', ')}` : it.kind === 'all' ? 'every lane' : it.kind === 'track' ? `${it.n} fighter${it.n > 1 ? 's' : ''} it picks${it.pick === 'lowest' ? ' (weakest)' : it.pick === 'highest' ? ' (healthiest)' : ''}` : '';
+  const charge = it.charge ? (it.stage === 'charge' ? 'Charges up: ' : '<span class="go">FIRES:</span> ') : '';
+  return `<span class="lbl">NEXT</span> ${charge}<b>${esc(it.name)}</b>${where ? ` → ${where}` : ''}`;
+}
+function bossCardHTML(b) {
+  const f = FD(b);
+  const hpPct = Math.max(0, b.hp / b.maxHp * 100);
+  const pips = Array.from({ length: f.break }, (_, i) => `<i class="${i < b.breakCount ? 'on' : ''}"></i>`).join('');
+  const sts = Object.entries(b.statuses || {}).filter(([, n]) => n > 0).map(([s]) => `<span>${STATUS_SHORT[s] || s}</span>`);
+  return `<div class="card bossCard ${(b.statuses || {}).broken ? 'broken' : ''} ${b.flying ? 'flying' : ''} ${b.phase === 2 ? 'p2' : ''}" data-uid="${b.uid}">
+    <div class="bossTop"><span class="bossName"><i class="tdot t-${f.type}"></i>${esc(f.name)}</span>${b.phase === 2 ? '<span class="p2tag">PHASE 2</span>' : ''}<span class="weakTag">weak ${f.weak === 'Front' ? 'front' : f.weak === 'Left' ? 'left' : 'right'}</span></div>
+    ${portrait(f)}
+    <div class="bar2 hp ${hpPct < 25 ? 'low' : hpPct < 55 ? 'mid' : ''}"><i style="width:${hpPct}%"></i><span class="half"></span></div>
+    <div class="hpnum"><span>${b.hp} / ${b.maxHp}</span><span class="pips">${pips}</span></div>
+    <div class="sts">${sts.join('')}</div>
+    <div class="intent ${b.intent && b.intent.charge && b.intent.stage === 'ready' ? 'hot' : ''}">${intentText(b)}</div>
+  </div>`;
+}

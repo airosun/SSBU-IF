@@ -535,3 +535,39 @@ button.big.danger { background: linear-gradient(180deg, #ff6b81, #e8344f); color
 #btnClear { flex: none; margin-top: 8px; }
 #btnClear.danger { border-color: #e8344f; color: #ff6b81; }
 #btnClear:disabled { opacity: .4; }
+
+/* Boss Rush button */
+.big.rush { background: linear-gradient(180deg, #7a3cff, #4b1fb8); color: #fff; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.big.rush small { font-size: 11px; font-weight: 600; opacity: .85; }
+/* boss lanes */
+#enemyRow .bossSlot { grid-column: 2 / span 3; }
+.slot.bossSlot { padding: 0; }
+.bossCard { height: 100%; display: flex; flex-direction: column; gap: 3px; padding: 6px 8px; border-color: #7a3cff; background: linear-gradient(180deg, #221a3d, #151827); }
+.bossCard.p2 { border-color: #ff4d5e; box-shadow: 0 0 18px rgba(255, 77, 94, .35); }
+.bossCard.flying .portrait { opacity: .45; transform: translateY(-6px); transition: all .3s; }
+.bossCard .bossTop { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; }
+.bossCard .bossName { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bossCard .p2tag { font-size: 9px; background: #ff4d5e; color: #fff; border-radius: 4px; padding: 1px 4px; }
+.bossCard .weakTag { font-size: 9px; color: var(--muted); font-weight: 600; }
+.bossCard .portrait { flex: 1 1 0; min-height: 30px; aspect-ratio: auto; background: radial-gradient(circle at 50% 60%, rgba(122, 60, 255, .25), transparent 70%); }
+.portrait.bossP img { object-fit: contain; object-position: 50% 50%; }
+.bossCard .bar2.hp { height: 8px; position: relative; }
+.bossCard .bar2 .half { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; background: rgba(255, 255, 255, .5); }
+.bossCard .hpnum { font-size: 10px; display: flex; justify-content: space-between; }
+.bossCard .pips { display: flex; gap: 2px; align-items: center; }
+.intent { font-size: 11px; line-height: 1.25; background: rgba(0, 0, 0, .35); border: 1px solid rgba(255, 77, 94, .35); border-radius: 6px; padding: 4px 6px; color: #ffd6db; }
+.intent:empty { display: none; }
+.intent .lbl { font-size: 9px; font-weight: 900; letter-spacing: 1px; color: #ff8a96; margin-right: 2px; }
+.intent .go { color: #ff4d5e; font-weight: 900; }
+.intent.hot { border-color: #ff4d5e; animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 12px rgba(255, 77, 94, .6); } }
+.slot.danger { box-shadow: inset 0 0 0 2px rgba(255, 77, 94, .7); background: repeating-linear-gradient(135deg, rgba(255, 77, 94, .12) 0 8px, transparent 8px 16px); border-radius: 12px; }
+.slot.danger.dangerAll { box-shadow: inset 0 0 0 2px rgba(255, 77, 94, .45); }
+.fsWrap.bossFs .fsPort img { object-fit: contain; }
+
+.bossMoves { margin: 0; padding-left: 16px; font-size: 12px; line-height: 1.4; }
+.bossMoves li { margin: 2px 0; }
+.intentLine { font-size: 12px; background: rgba(255,77,94,.1); border-radius: 8px; padding: 6px 8px; }
+.foeRow.boss { border-color: #7a3cff; }
+.slot.danger .card { box-shadow: 0 0 0 2px #ff4d5e, 0 0 12px rgba(255,77,94,.45); }
+#difficulty { min-width: 96px; }

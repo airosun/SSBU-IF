@@ -537,7 +537,13 @@ for (const r of ROWS) {
 }
 // fighter data with a form applied (Pokémon Trainer)
 const formCache = {};
+const { BOSSES } = require('./bosses');
 function formOf(fid, form) {
+  if (BOSSES[fid]) { // bosses: form 'p2' is phase 2
+    const b = BOSSES[fid];
+    if (form !== 'p2' || !b.p2name) return b;
+    return formCache['boss:' + fid] || (formCache['boss:' + fid] = { ...b, name: b.p2name });
+  }
   const f = fighters[fid];
   if (!form || !f.forms || !f.forms[form]) return f;
   const k = fid + ':' + form;
@@ -692,4 +698,4 @@ kingSlime:1331 mumbo:1340 gruntilda:1344 geese:1360 creeper:1431 tifa:1440 ifrit
     if (assists[id]) assists[id].no = +n;
   }
 }
-module.exports = { fighters, assists, statuses, HP_SCALE, TYPE_BONUS, formOf };
+module.exports = { fighters, assists, statuses, bosses: BOSSES, HP_SCALE, TYPE_BONUS, formOf };

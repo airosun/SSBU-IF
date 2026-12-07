@@ -1,7 +1,7 @@
 // SSBU IF battle engine — server-authoritative.
 // A turn: the active player locks in a plan (moves/swap + one action per fighter). Resolution then plays
 // as an ordered timeline of steps: all movement first, then each lane 1 → 5 acts (attack, skill or Final Smash).
-const { fighters, assists, HP_SCALE, TYPE_BONUS, formOf } = require('./data');
+const { fighters, assists, bosses: BOSSES, HP_SCALE, TYPE_BONUS, formOf } = require('./data');
 const { pattern, OFF, DIR } = require('../public/patterns');
 
 const COLS = 5;
@@ -91,11 +91,14 @@ function randomTeam(n, excludeF = []) {
   });
 }
 
-function newGame({ mode, names, teams, placements, difficulty }) {
+function newGame({ mode, names, teams, placements, difficulty, rushOrder, rushStart }) {
   const st = {
     mode, turn: 1, active: 0, phase: 'plan', winner: null, uidSeq: 0,
     sides: [], log: [], timeline: [], cur: null, stats: {}, wave: 0, waves: mode === 'pve' ? 3 : 0, difficulty: difficulty || 'normal',
   };
+  if (mode === 'pve' && difficulty === 'rush') { // Boss Rush: every boss in a random order; the boss AI gets sharper each fight
+    st.rush = true; st.rushOrder = rushOrder || shuffle(Object.keys(BOSSES)); st.levelBoost = rushStart || 0; st.waves = st.rushOrder.length; st.bossesBeaten = 0; // rushOrder/rushStart: test hooks
+  }
   CUR = st;
   st.sides.push(makeSide(st, names[0], teams[0], 0, { placement: placements && placements[0] }));
   if (mode === 'pve') {
@@ -121,6 +124,8 @@ function newGame({ mode, names, teams, placements, difficulty }) {
 
 function spawnWave(st) {
   st.wave++;
+  const bossChance = { normal: 0.5, hard: 0.75 }[st.difficulty] || 0;
+  if (st.rush || (st.wave === st.waves && rnd() < bossChance)) return spawnBoss(st, st.rush ? st.rushOrder[st.wave - 1] : pick(Object.keys(BOSSES)));
   const scales = { easy: [0.75, 0.85, 0.95], normal: [0.8, 0.9, 1.0], hard: [0.95, 1.05, 1.15] }[st.difficulty] || [0.8, 0.9, 1.0];
   const scale = scales[st.wave - 1];
   const exclude = Object.values(st.sides[0].units).map((u) => u.fid);
@@ -166,13 +171,14 @@ function battleStartAssists(st, side) {
 // ---------- timeline ----------
 function snapshot(st) {
   return {
-    turn: st.turn, active: st.active, wave: st.wave,
+    turn: st.turn, active: st.active, wave: st.wave, waves: st.waves, rush: !!st.rush, bossesBeaten: st.bossesBeaten || 0,
     sides: st.sides.map((s) => ({
-      name: s.name, slots: s.slots.slice(), bench: s.bench.slice(), stacks: clone(s.stacks || {}), meter: s.meter, swapCd: s.swapCd, actions: clone(s.actions || {}),
+      name: s.name, boss: s.boss || null, slots: s.slots.slice(), bench: s.bench.slice(), stacks: clone(s.stacks || {}), meter: s.meter, swapCd: s.swapCd, actions: clone(s.actions || {}),
       units: Object.fromEntries(Object.values(s.units).map((u) => [u.uid, {
         uid: u.uid, fid: u.fid, form: u.form, skin: u.skin, aid: u.aid, revealed: !!u.revealed, side: u.side, hp: u.hp, maxHp: u.maxHp, ko: u.ko, statuses: { ...u.statuses },
         breakCount: u.breakCount, cd: u.cd, fsCd: u.fsCd, gauge: u.gauge, timed: clone(u.timed), guards: u.guards.slice(), c4: !!u.c4,
         next: { ...u.next },
+        ...(u.boss ? { boss: true, phase: u.phase, intent: u.intent ? { ...u.intent } : null, flying: !!u.flying } : {}),
       }])),
     })),
   };
@@ -230,19 +236,27 @@ const unitBy = (st, uid) => { for (const s of st.sides) if (s.units[uid]) return
 const leaderOf = (st, u) => { const s = st.sides[u.side]; for (const [b, ps] of Object.entries(s.stacks || {})) if (ps.includes(u.uid)) return s.units[b]; return null; };
 const colOf = (st, u) => { const i = st.sides[u.side].slots.indexOf(u.uid); if (i >= 0) return i; const l = leaderOf(st, u); return l ? st.sides[u.side].slots.indexOf(l.uid) : -1; };
 const onField = (st, u) => colOf(st, u) >= 0;
+function bossAt(st, side, col) {
+  const s = st.sides[side];
+  if (!s || !s.boss || col < 1 || col > 3) return null;
+  const b = s.units[s.boss];
+  return b && !b.ko ? b : null;
+}
 function slotUnits(st, side, col) {
   if (col < 0 || col >= COLS) return [];
   const s = st.sides[side], uid = s.slots[col];
-  if (!uid) return [];
+  if (!uid) { const b = bossAt(st, side, col); return b ? [b] : []; }
   return [uid, ...((s.stacks || {})[uid] || [])].map((id) => s.units[id]).filter((u) => u && !u.ko);
 }
 function at(st, side, col) {
   if (col < 0 || col >= COLS) return null;
   const uid = st.sides[side].slots[col];
   const u = uid ? st.sides[side].units[uid] : null;
-  return u && !u.ko ? u : null;
+  return u && !u.ko ? u : bossAt(st, side, col);
 }
-const fieldUnits = (st, side) => { const out = []; for (let c = 0; c < COLS; c++) out.push(...slotUnits(st, side, c)); return out; };
+const fieldUnits = (st, side) => { const out = []; for (let c = 0; c < COLS; c++) for (const u of slotUnits(st, side, c)) if (!out.includes(u)) out.push(u); return out; };
+// percent-of-max-HP effects use a capped base on bosses, so they aren't wiped out by them
+const pctHp = (u) => (u.boss ? Math.min(u.maxHp, 1100) : u.maxHp);
 const allAlive = (st, side) => Object.values(st.sides[side].units).filter((u) => !u.ko);
 const has = (u, s) => (u.statuses[s] || 0) > 0;
 const name = (u) => F(u).name;
@@ -261,6 +275,7 @@ const healUnit = (st, u, amt) => {
 };
 function addStatus(st, u, s, turns) {
   if (u.ko) return;
+  if (u.boss && ['stun', 'sleep', 'freeze', 'slowed'].includes(s)) { ev(st, { t: 'status', uid: u.uid, s: 'resist' }); return; }
   if (s === 'stun' && hasAssist(u, 'blackKnight') && bonus(u)) return;
   u.statuses[s] = Math.max(u.statuses[s] || 0, turns);
   ev(st, { t: 'status', uid: u.uid, s });
@@ -361,6 +376,7 @@ function hit(st, att, tgt, o) {
     }
   }
 
+  if (tgt.flying) { ev(st, { t: 'miss', uid: tgt.uid }); log(st, `${name(tgt)} is out of reach!`); return 0; }
   const atkKey = o.atkStat || (special ? 'satk' : 'patk');
   const A_ = stat(st, att, atkKey);
   let D = stat(st, tgt, special ? 'sdef' : 'pdef');
@@ -424,12 +440,12 @@ function hit(st, att, tgt, o) {
     }
   }
   log(st, `${name(att)} hits ${name(tgt)} for ${dmg}${crit ? ' (crit!)' : ''}${e.weak ? ' (weak side)' : ''}${tm > 1 ? ' — super effective' : tm < 1 ? ' — not very effective' : ''}.`);
-  if (tgt.hp > 0 && hasAssist(att, 'squid') && o.attack && tgt.hp < tgt.maxHp * (bonus(att) ? 0.2 : 0.15)) {
+  if (tgt.hp > 0 && hasAssist(att, 'squid') && o.attack && !tgt.boss && tgt.hp < tgt.maxHp * (bonus(att) ? 0.2 : 0.15)) {
     tgt.hp = 0; log(st, `${SN(att)} finishes off ${name(tgt)}!`);
   }
   if (tgt.hp <= 0) {
     koUnit(st, tgt);
-    if (hasAssist(att, 'vampire') && !att.ko) { const g = bonus(att) ? 1.25 : 1.15; const add = Math.round(att.maxHp * (g - 1)); att.maxHp += add; att.hp += add; log(st, `${SN(att)} drains ${name(tgt)}'s life — ${name(att)} grows stronger!`); ev(st, { t: 'heal', uid: att.uid, n: add }); }
+    if (hasAssist(att, 'vampire') && !att.ko) { const g = bonus(att) ? 1.25 : 1.15; const add = Math.round(pctHp(att) * (g - 1)); att.maxHp += add; att.hp += add; log(st, `${SN(att)} drains ${name(tgt)}'s life — ${name(att)} grows stronger!`); ev(st, { t: 'heal', uid: att.uid, n: add }); }
     if (hasAssist(att, 'shovelKnight') && !att.ko) { log(st, `${SN(att)} finds treasure for ${name(att)}!`); healUnit(st, att, att.maxHp * (bonus(att) ? 0.4 : 0.25)); }
   } else if (o.statuses) for (const [s, n] of o.statuses) addStatus(st, tgt, s, n);
   if (!tgt.ko && dmg > 0) {
@@ -494,7 +510,8 @@ function targetsFor(st, u, pat) {
   if (pat.none) return [];
   if (pat.all) return fieldUnits(st, 1 - u.side).map((t) => ({ t, dir: null, arrow: null }));
   const c = colOf(st, u), out = [];
-  for (const a of pat.arrows) for (const t of slotUnits(st, 1 - u.side, c + OFF[a])) out.push({ t, dir: DIR[a], arrow: a });
+  const arrows = pat.arrows.includes('F') ? ['F', ...pat.arrows.filter((a) => a !== 'F')] : pat.arrows;
+  for (const a of arrows) for (const t of slotUnits(st, 1 - u.side, c + OFF[a])) if (!out.some((o) => o.t === t)) out.push({ t, dir: DIR[a], arrow: a });
   return out;
 }
 function unitPattern(st, u, action) {
@@ -507,7 +524,7 @@ function unitPattern(st, u, action) {
 function performAttack(st, a, base, pat, o = {}) {
   const isP = a !== base;
   if (has(a, 'bleed')) {
-    const d = Math.round(a.maxHp * 0.05); a.hp -= d; ev(st, { t: 'dmg', uid: a.uid, n: d });
+    const d = Math.round(pctHp(a) * 0.05); a.hp -= d; ev(st, { t: 'dmg', uid: a.uid, n: d });
     log(st, `${name(a)} bleeds for ${d}.`);
     if (a.hp <= 0) { koUnit(st, a); return; }
   }
@@ -610,7 +627,7 @@ const SKILL_FN = {
   ike: (st, u, c, pat) => performAttack(st, u, u, pat, { aether: true }),
   robin: (st, u, c, pat) => { u.timed.levin = 2; performAttack(st, u, u, pat); },
   charizard: (st, u, c, pat) => {
-    const r = Math.round(u.maxHp * 0.1);
+    const r = Math.round(pctHp(u) * 0.1);
     u.hp = Math.max(1, u.hp - r); ev(st, { t: 'dmg', uid: u.uid, n: r });
     performAttack(st, u, u, pat, { mult: 1.5, statuses: [['burn', 2]] });
   },
@@ -664,9 +681,9 @@ const SKILL_FN = {
   joker: (st, u) => { u.guards.push('reflectAny'); log(st, 'Arsene casts Tetrakarn.'); },
   ics: (st, u, c, pat) => performAttack(st, u, u, pat, { statuses: [['freeze', 1]] }),
   doc: (st, u, c, pat) => { healUnit(st, u, u.maxHp * 0.1); performAttack(st, u, u, pat, { dmg: 'Special', mult: 1.3 }); },
-  pichu: (st, u, c, pat) => { const r = Math.round(u.maxHp * 0.08); u.hp = Math.max(1, u.hp - r); ev(st, { t: 'dmg', uid: u.uid, n: r }); performAttack(st, u, u, pat, { mult: 1.5, statuses: [['zap', 1]] }); },
+  pichu: (st, u, c, pat) => { const r = Math.round(pctHp(u) * 0.08); u.hp = Math.max(1, u.hp - r); ev(st, { t: 'dmg', uid: u.uid, n: r }); performAttack(st, u, u, pat, { mult: 1.5, statuses: [['zap', 1]] }); },
   ylink: (st, u, c, pat) => performAttack(st, u, u, pat, { dmg: 'Special', power: 95, statuses: [['burn', 2]] }),
-  chrom: (st, u, c, pat) => { const r = Math.round(u.maxHp * 0.05); u.hp = Math.max(1, u.hp - r); ev(st, { t: 'dmg', uid: u.uid, n: r }); performAttack(st, u, u, pat, { mult: 1.6 }); },
+  chrom: (st, u, c, pat) => { const r = Math.round(pctHp(u) * 0.05); u.hp = Math.max(1, u.hp - r); ev(st, { t: 'dmg', uid: u.uid, n: r }); performAttack(st, u, u, pat, { mult: 1.6 }); },
   gnw: (st, u, c, pat) => { const roll = 1 + Math.floor(rnd() * 9); log(st, `Judge rolls a ${roll}!`); ev(st, { t: 'status', uid: u.uid, s: 'judge ' + roll }); performAttack(st, u, u, pat, { mult: roll * 0.2, statuses: roll === 9 ? [['stun', 1]] : null }); },
   dpit: (st, u, c, pat) => performAttack(st, u, u, pat, { mult: 1.5, statuses: [['zap', 1]] }),
   squirtle: (st, u) => { u.guards.push('shell'); log(st, 'Squirtle withdraws into its shell.'); },
@@ -709,6 +726,7 @@ const SKILL_FN = {
   },
   kirby: (st, u, c) => {
     const t = enemyAcross(st, u);
+    if (t && t.boss) { log(st, `Kirby can't copy ${name(t)}.`); return; }
     if (t && (t.fid === 'pt' || t.fid === 'pyra')) { log(st, `Kirby can't copy ${t.fid === 'pt' ? 'a Pokémon swap' : 'a Blade Swap'}.`); return; }
     if (!t || t.fid === 'kirby') { log(st, 'Kirby inhales… nothing to copy.'); return; }
     const sk = F(t).skill;
@@ -726,7 +744,7 @@ function swapForm(st, u, to, msg) {
   u.form = to;
   const { maxHp, base } = calcStats(u.fid, to, u.aid, u.scale || 1);
   u.maxHp = Math.round(maxHp * grow);
-  u.hp = Math.max(1, Math.round(u.maxHp * ratio));
+  u.hp = Math.max(1, Math.round(pctHp(u) * ratio));
   u.base = base;
   u.breakCount = Math.min(u.breakCount, F(u).break);
   log(st, msg);
@@ -738,13 +756,13 @@ function skillTriggersAssist(st, u) {
   const across = enemyAcross(st, u);
   const once = (label, fn) => { u.assistUsed = true; step(st, 'assist', u, label); fn(); endStep(st); };
   switch (u.fx) {
-    case 'arcadeBunny': { const foes = fieldUnits(st, 1 - u.side); if (!foes.length) return; const t = foes.reduce((a, b) => (b.hp < a.hp ? b : a)); return once(SN(u), () => { st.cur.targets = [t.uid]; log(st, `${SN(u)} grabs ${name(t)}!`); addStatus(st, t, 'stun', 1); if (bonus(u)) { const d = Math.round(t.maxHp * 0.1); t.hp -= d; ev(st, { t: 'dmg', uid: t.uid, n: d }); if (t.hp <= 0) koUnit(st, t); } }); }
+    case 'arcadeBunny': { const foes = fieldUnits(st, 1 - u.side); if (!foes.length) return; const t = foes.reduce((a, b) => (b.hp < a.hp ? b : a)); return once(SN(u), () => { st.cur.targets = [t.uid]; log(st, `${SN(u)} grabs ${name(t)}!`); addStatus(st, t, 'stun', 1); if (bonus(u)) { const d = Math.round(pctHp(t) * 0.1); t.hp -= d; ev(st, { t: 'dmg', uid: t.uid, n: d }); if (t.hp <= 0) koUnit(st, t); } }); }
     case 'kappn': {
       if (!across) return;
       return once(SN(u), () => {
         const es = st.sides[1 - u.side];
         st.cur.targets = [across.uid];
-        if (bonus(u)) { const d = Math.round(across.maxHp * 0.1); across.hp -= d; ev(st, { t: 'dmg', uid: across.uid, n: d }); if (across.hp <= 0) koUnit(st, across); }
+        if (bonus(u)) { const d = Math.round(pctHp(across) * 0.1); across.hp -= d; ev(st, { t: 'dmg', uid: across.uid, n: d }); if (across.hp <= 0) koUnit(st, across); }
         const benchUid = es.bench.find((b) => !es.units[b].ko);
         const isLeader = (es.stacks[across.uid] || []).length > 0;
         if (!across.ko && benchUid && es.slots.includes(across.uid) && !isLeader) {
@@ -762,6 +780,7 @@ function skillTriggersAssist(st, u) {
     case 'yuri': if (!across) return; return once(SN(u), () => { st.cur.targets = [across.uid]; log(st, `${SN(u)} catches ${name(across)}!`); addStatus(st, across, 'stun', 1); addStatus(st, across, 'poison', 3); });
     default: break;
   }
+  if (u.fx === 'midna' && st.sides[1 - u.side].boss) { u.assistUsed = true; return; }
   if (u.fx === 'midna') {
     const es = st.sides[1 - u.side];
     const myCol = colOf(st, u);
@@ -816,7 +835,7 @@ function finalSmash(st, u) {
     case 'bowser': fronts.forEach((t) => hit(st, u, t, P(POW.huge, 'Phys', { halfDef: true }))); break;
     case 'dk': fronts.forEach((t) => hit(st, u, t, P(280, 'Phys', { forceBreak: true }))); break;
     case 'link': fronts.forEach((t) => hit(st, u, t, P(POW.huge, 'Phys'))); sides.forEach((t) => hit(st, u, t, P(130, 'Phys'))); break;
-    case 'zelda': foes.forEach((t) => { if (t.hp < t.maxHp * 0.25) { mark(t); log(st, `The Triforce seals ${name(t)}!`); koUnit(st, t); } else hit(st, u, t, P(POW.all, 'Special')); }); break;
+    case 'zelda': foes.forEach((t) => { if (!t.boss && t.hp < t.maxHp * 0.25) { mark(t); log(st, `The Triforce seals ${name(t)}!`); koUnit(st, t); } else hit(st, u, t, P(POW.all, 'Special')); }); break;
     case 'ganon': fronts.forEach((t) => hit(st, u, t, P(POW.huge, 'Phys'))); sides.forEach((t) => { mark(t); addStatus(st, t, 'stun', 1); }); break;
     case 'marth': fronts.forEach((t) => hit(st, u, t, P(240, 'Phys', { crit: true }))); break;
     case 'ike': arrows().forEach((t) => hit(st, u, t, P(POW.arrows, 'Phys'))); break;
@@ -897,7 +916,7 @@ function startTurn(st) {
     for (const u of ticking) {
       for (const [s, pct, label] of [['burn', 0.05, 'Burn'], ['poison', 0.08, 'Poison']]) {
         if (!has(u, s) || u.ko) continue;
-        const d = Math.round(u.maxHp * pct); u.hp -= d;
+        const d = Math.round(pctHp(u) * pct); u.hp -= d;
         ev(st, { t: 'dmg', uid: u.uid, n: d }); log(st, `${name(u)} takes ${d} ${label} damage.`);
         if (u.hp <= 0) koUnit(st, u);
       }
@@ -928,7 +947,7 @@ function startTurn(st) {
       const t = u.metroidOn && unitBy(st, u.metroidOn);
       if (t && !t.ko && !has(t, 'broken')) {
         step(st, 'assist', u, SN(u));
-        const d = Math.round(t.maxHp * (bonus(u) ? 0.08 : 0.05));
+        const d = Math.round(pctHp(t) * (bonus(u) ? 0.08 : 0.05));
         t.hp -= d; ev(st, { t: 'dmg', uid: t.uid, n: d }); healUnit(st, u, d);
         log(st, `${SN(u)} drains ${d} HP from ${name(t)}.`);
         if (t.hp <= 0) koUnit(st, t);
@@ -939,7 +958,7 @@ function startTurn(st) {
       step(st, 'final', u, SN(u), { small: true });
       log(st, `${SN(u)} strikes every enemy!`);
       fieldUnits(st, enemy).forEach((t) => {
-        const d = Math.round(t.maxHp * 0.2); t.hp -= d; ev(st, { t: 'dmg', uid: t.uid, n: d });
+        const d = Math.round(pctHp(t) * 0.2); t.hp -= d; ev(st, { t: 'dmg', uid: t.uid, n: d });
         st.cur.targets = (st.cur.targets || []).concat(t.uid);
         if (t.hp <= 0) koUnit(st, t);
       });
@@ -964,18 +983,18 @@ function startTurnAssists(st, sideIdx) {
       case 'andross': if (foes().length) run(SN(u), () => { log(st, `${SN(u)} hits every enemy!`); foes().forEach((t) => hit(st, u, t, { power: b ? 45 : 30, dmg: 'Special', src: F(u).type })); }); break;
       case 'snagret': { const t = rand(); if (t) run(SN(u), () => { log(st, `${SN(u)} pecks ${name(t)}!`); hit(st, u, t, { power: 50, dmg: 'Phys', breakExtra: b ? 1 : 0, src: F(u).type }); }); break; }
       case 'colorTV': { const t = rand(); if (t) run(SN(u), () => { log(st, `${SN(u)} bonks ${name(t)}!`); hit(st, u, t, { power: b ? 45 : 30, dmg: 'Special', src: F(u).type }); hit(st, u, t, { power: b ? 45 : 30, dmg: 'Special', src: F(u).type }); }); break; }
-      case 'devil': if (n === 3) run(SN(u), () => { const es = st.sides[enemy]; es.slots.unshift(es.slots.pop()); log(st, `${SN(u)} shifts the enemy formation one lane to the right!`); if (b) foes().forEach((t) => addStatus(st, t, 'zap', 1)); ev(st, { t: 'flip', side: enemy }); }); break;
-      case 'kawashima': { const low = foes().filter((t) => t.hp < t.maxHp * 0.5); if (low.length) run(SN(u), () => { log(st, `${SN(u)} strikes the weakened enemies!`); low.forEach((t) => { st.cur.targets = (st.cur.targets || []).concat(t.uid); const d = Math.round(t.maxHp * 0.1); t.hp -= d; ev(st, { t: 'dmg', uid: t.uid, n: d }); if (t.hp <= 0) koUnit(st, t); }); }); break; }
+      case 'devil': if (n === 3 && !st.sides[enemy].boss) run(SN(u), () => { const es = st.sides[enemy]; es.slots.unshift(es.slots.pop()); log(st, `${SN(u)} shifts the enemy formation one lane to the right!`); if (b) foes().forEach((t) => addStatus(st, t, 'zap', 1)); ev(st, { t: 'flip', side: enemy }); }); break;
+      case 'kawashima': { const low = foes().filter((t) => t.hp < t.maxHp * 0.5); if (low.length) run(SN(u), () => { log(st, `${SN(u)} strikes the weakened enemies!`); low.forEach((t) => { st.cur.targets = (st.cur.targets || []).concat(t.uid); const d = Math.round(pctHp(t) * 0.1); t.hp -= d; ev(st, { t: 'dmg', uid: t.uid, n: d }); if (t.hp <= 0) koUnit(st, t); }); }); break; }
       case 'wright': if (n === 2 && foes().length) run(SN(u), () => { log(st, `${SN(u)} hits every enemy!`); foes().forEach((t) => hit(st, u, t, { power: b ? 120 : 80, dmg: 'Phys', src: F(u).type })); }); break;
       case 'fliesHand': { const t = enemyAcross(st, u); if (t) run(SN(u), () => { log(st, `${SN(u)} strikes ${name(t)}!`); hit(st, u, t, { power: 40, dmg: 'Phys', src: F(u).type, statuses: rnd() < (b ? 0.5 : 0.25) ? [['stun', 1]] : null }); }); break; }
       case 'ghosts': if (foes().length) run(SN(u), () => { log(st, `${SN(u)} swarm the field!`); for (let i = 0; i < 4; i++) { const t = rand(); if (t) hit(st, u, t, { power: b ? 30 : 20, dmg: 'Special', src: F(u).type }); } }); break;
-      case 'isaac': { const t = enemyAcross(st, u); const c = colOf(st, u); if (t && c > 0) run(SN(u), () => { const es = st.sides[enemy]; [es.slots[c], es.slots[c - 1]] = [es.slots[c - 1], es.slots[c]]; log(st, `${SN(u)} shoves ${name(t)} one lane over!`); if (b) addStatus(st, t, 'zap', 1); ev(st, { t: 'pull', uid: t.uid }); }); break; }
+      case 'isaac': { const t = enemyAcross(st, u); const c = colOf(st, u); if (t && c > 0 && !st.sides[enemy].boss) run(SN(u), () => { const es = st.sides[enemy]; [es.slots[c], es.slots[c - 1]] = [es.slots[c - 1], es.slots[c]]; log(st, `${SN(u)} shoves ${name(t)} one lane over!`); if (b) addStatus(st, t, 'zap', 1); ev(st, { t: 'pull', uid: t.uid }); }); break; }
       case 'jeff': { const f = foes(); if (f.length) { const t = f.reduce((a2, b2) => (b2.hp < a2.hp ? b2 : a2)); run(SN(u), () => { log(st, `${SN(u)} fires at ${name(t)}!`); hit(st, u, t, { power: b ? 90 : 60, dmg: 'Special', src: F(u).type }); }); } break; }
       case 'motherBrain': if (n === 3 || (b && n > 3 && n % 3 === 0)) { const ts = lane3Of(u); if (ts.length) run(SN(u), () => { log(st, `${SN(u)} fires a laser!`); ts.forEach((t) => hit(st, u, t, { power: 120, dmg: 'Special', src: F(u).type })); }); } break;
       case 'rathalos': if (n === 1) { const t = enemyAcross(st, u); if (t) run(SN(u), () => { log(st, `${SN(u)} sets ${name(t)} ablaze!`); st.cur.targets = [t.uid]; if (b) hit(st, u, t, { power: 60, dmg: 'Special', src: F(u).type }); addStatus(st, t, 'stun', 1); addStatus(st, t, 'burn', 2); }); } break;
       case 'sheriff': { const ts = lane3Of(u); if (ts.length) run(SN(u), () => { log(st, `${SN(u)} opens fire!`); ts.forEach((t) => hit(st, u, t, { power: b ? 38 : 25, dmg: 'Special', src: F(u).type })); }); break; }
       case 'starman': { const t = enemyAcross(st, u); if (t) run(SN(u), () => { log(st, `${SN(u)} fires at ${name(t)}!`); hit(st, u, t, { power: 50, dmg: 'Special', src: F(u).type, statuses: b ? [['zap', 1]] : null }); }); break; }
-      case 'vince': { const f = foes(); if (f.length) { const t = f.reduce((a2, b2) => (b2.hp > a2.hp ? b2 : a2)); run(SN(u), () => { st.cur.targets = [t.uid]; const d = Math.round(t.maxHp * (b ? 0.08 : 0.05)); t.hp -= d; ev(st, { t: 'dmg', uid: t.uid, n: d }); log(st, `${SN(u)} takes ${d} HP from ${name(t)}.`); if (t.hp <= 0) koUnit(st, t); }); } break; }
+      case 'vince': { const f = foes(); if (f.length) { const t = f.reduce((a2, b2) => (b2.hp > a2.hp ? b2 : a2)); run(SN(u), () => { st.cur.targets = [t.uid]; const d = Math.round(pctHp(t) * (b ? 0.08 : 0.05)); t.hp -= d; ev(st, { t: 'dmg', uid: t.uid, n: d }); log(st, `${SN(u)} takes ${d} HP from ${name(t)}.`); if (t.hp <= 0) koUnit(st, t); }); } break; }
       case 'heal_start': if (u.hp < u.maxHp) run(SN(u), () => { healUnit(st, u, u.maxHp * (b ? 0.12 : 0.08)); log(st, `${SN(u)} heals ${name(u)}.`); }); break;
       case 'stat_up_turn': { spiritEv(st, u); const cap = b ? 5 : 5; u.mewStacks = Math.min(cap, (u.mewStacks || 0) + 1); if (u.mewStacks <= cap && n > 1) { u.mods = u.mods.filter((m) => !m.mew); const g = 1 + u.mewStacks * (b ? 0.08 : 0.05); u.mods.push({ stat: 'patk', mult: g, turns: 999, mew: true }, { stat: 'satk', mult: g, turns: 999, mew: true }); } break; }
       case 'meter_gain': if (!(st.mode === 'pve' && side.isCpu)) { spiritEv(st, u); side.meter = Math.min(METER.max, side.meter + (b ? 8 : 5)); } break;
@@ -1040,7 +1059,9 @@ function cleanup(st) {
     }
     side.bench = side.bench.filter((b) => !side.units[b].ko);
   }
+  bossPhaseCheck(st);
   const dead = [0, 1].map((s) => allAlive(st, s).length === 0);
+  if (dead[1] && st.sides[1].boss && !st.sides[1].bossDown) { st.sides[1].bossDown = true; st.bossesBeaten = (st.bossesBeaten || 0) + 1; }
   if (dead[0] || dead[1]) {
     if (st.mode === 'pve' && dead[1] && !dead[0] && st.wave < st.waves) { if (st.cur) endStep(st); spawnWave(st); return; }
     if (st.phase === 'over') return;
@@ -1048,7 +1069,7 @@ function cleanup(st) {
     st.winner = dead[0] && dead[1] ? -1 : dead[0] ? 1 : 0;
     if (st.cur) endStep(st);
     step(st, 'info', null, 'GAME!');
-    log(st, st.winner === -1 ? 'Draw!' : `GAME! ${st.mode === 'pve' && st.winner === 0 ? 'You cleared all waves!' : st.sides[st.winner].name + ' wins!'}`);
+    log(st, st.winner === -1 ? 'Draw!' : `GAME! ${st.rush ? (st.winner === 0 ? 'You beat every boss!' : `Boss Rush over: ${st.bossesBeaten || 0} boss${st.bossesBeaten === 1 ? '' : 'es'} defeated.`) : st.mode === 'pve' && st.winner === 0 ? 'You cleared all waves!' : st.sides[st.winner].name + ' wins!'}`);
     endStep(st);
   }
 }
@@ -1237,7 +1258,7 @@ function lock(st0, sideIdx, plan) {
       const across = at(st, 1 - sideIdx, colOf(st, m));
       if (across && hasAssist(across, 'thwomp')) {
         step(st, 'assist', across, SN(across));
-        const d = Math.round(m.maxHp * 0.1); m.hp -= d;
+        const d = Math.round(pctHp(m) * 0.1); m.hp -= d;
         ev(st, { t: 'dmg', uid: m.uid, n: d }); log(st, `${SN(across)} slams ${name(m)}!`);
         if (bonus(across)) addStatus(st, m, 'stun', 1);
         if (m.hp <= 0) koUnit(st, m);
@@ -1245,7 +1266,8 @@ function lock(st0, sideIdx, plan) {
       }
     }
     cleanup(st);
-    const order = side.slots.slice();
+    if (side.boss) { bossTurn(st, sideIdx); cleanup(st); }
+    const order = side.boss ? [] : side.slots.slice();
     for (let c = 0; c < COLS && st.phase === 'plan'; c++) {
       if (st.newWave) break; // wave cleared mid-turn: the rest of this turn's attacks are dropped, not carried into the next wave
       const u = order[c] && side.units[order[c]];
@@ -1323,6 +1345,7 @@ function scorePlacement(st, sideIdx, placement) {
 }
 
 function cpuPlan(st, sideIdx) {
+  if (st.sides[sideIdx].boss) return { ops: [], actions: {} }; // bosses plan their own move (intent)
   const side = st.sides[sideIdx];
   const units = fieldUnits(st, sideIdx);
   const movable = units.filter((u) => !has(u, 'freeze'));
@@ -1369,4 +1392,183 @@ function runCpu(st, sideIdx) {
   return lock(st, sideIdx, { ops: [], actions: {} }).state || st;
 }
 
-module.exports = { newGame, lock, runCpu, cpuPlan, validateTeam, randomTeam, COLS, METER, FS_COOLDOWN };
+// ---------- Bosses ----------
+const bossLevel = (st) => (st.rush ? st.wave + (st.levelBoost || 0) : { normal: 2, hard: 4 }[st.difficulty] || 2);
+function spawnBoss(st, bid) {
+  const B = BOSSES[bid];
+  const scale = st.rush ? 1 : st.difficulty === 'hard' ? 1 : 0.85;
+  if (st.rush && st.wave > 1) { // a breather between bosses
+    if (st.cur) endStep(st);
+    step(st, 'effect', null, 'Recover');
+    for (const u of allAlive(st, 0)) healUnit(st, u, pctHp(u) * 0.3);
+    log(st, 'Your team catches its breath and recovers 30% HP.');
+    endStep(st);
+  }
+  const uid = 'u' + (++st.uidSeq);
+  const maxHp = Math.round(B.hp * HP_SCALE * scale);
+  const u = {
+    uid, fid: bid, boss: true, form: null, skin: null, scale, aid: null, fx: null, side: 1,
+    maxHp, hp: maxHp, base: { patk: B.patk * scale, pdef: B.pdef * scale, satk: B.satk * scale, sdef: B.sdef * scale },
+    cd: 99, fsCd: 0, gauge: 0, statuses: {}, mods: [], breakCount: B.break, ko: false, guards: [], next: {}, timed: {},
+    assistUsed: true, guileReady: false, guileCd: 0, lynUsed: true, hylianBlocked: false, metroidOn: null, c4: null, echo: null,
+    phase: 1, intent: null, flying: false, diveNext: false, ultTimer: 0,
+  };
+  st.sides[1] = { name: B.name, slots: [null, null, uid, null, null], bench: [], units: { [uid]: u }, meter: 0, swapCd: 0, turnNo: 0, isCpu: true, stacks: {}, actions: {}, boss: uid };
+  st.newWave = true;
+  for (const x of Object.values(st.sides[0].units)) x.echo = null;
+  step(st, 'wave', null, st.rush ? `Boss ${st.wave} of ${st.waves}: ${B.name}` : `Boss: ${B.name}`, { boss: bid });
+  log(st, st.rush ? `— Boss ${st.wave} of ${st.waves}: ${B.name}! —` : `— Wave ${st.wave}: ${B.name} appears! —`);
+  endStep(st);
+  battleStartAssists(st, 0);
+  planIntent(st, u);
+}
+const allBossMoves = (B) => [...B.p1, ...B.p2, B.ult, ...(B.dive ? [B.dive] : [])];
+const moveOf = (u, id) => allBossMoves(BOSSES[u.fid]).find((m) => m.id === id);
+// how much the boss wants to hit this fighter (sharper with AI level)
+function foeValue(st, boss, t, L) {
+  let v = 1;
+  if (L >= 3) v += (1 - t.hp / t.maxHp) * 0.9;
+  if (L >= 5 && typeMult(F(boss).type, F(t).type) > 1) v += 0.5;
+  if (L >= 6 && (stackOf(st, t) > 1)) v += 0.3;
+  if (L >= 7 && (has(t, 'freeze') || has(t, 'broken'))) v += 0.4; // can't step out of the way
+  return v;
+}
+const stackOf = (st, t) => slotUnits(st, t.side, colOf(st, t)).length;
+function bestCols(st, boss, w, L, smart) {
+  const options = [];
+  for (let c = 0; c + w <= COLS; c++) {
+    let v = 0;
+    for (let k = c; k < c + w; k++) for (const t of slotUnits(st, 1 - boss.side, k)) v += foeValue(st, boss, t, L);
+    options.push({ cols: Array.from({ length: w }, (_, i) => c + i), v });
+  }
+  if (smart) return options.reduce((a, b) => (b.v > a.v ? b : a));
+  const hitting = options.filter((o) => o.v > 0);
+  return pick(hitting.length ? hitting : options);
+}
+function planIntent(st, u) {
+  const B = BOSSES[u.fid], L = bossLevel(st);
+  const smart = () => rnd() < Math.min(0.25 + 0.09 * L, 0.95);
+  const foes = fieldUnits(st, 1 - u.side);
+  const setI = (mv) => {
+    const it = { id: mv.id, name: mv.name, kind: mv.kind, power: mv.power || 0, charge: !!mv.charge, stage: mv.charge ? 'charge' : 'ready', text: mv.text };
+    if (mv.kind === 'cols') it.cols = bestCols(st, u, mv.w, L, smart()).cols;
+    if (mv.kind === 'track') { it.n = mv.n; it.pick = mv.pick || (L >= 4 ? 'smart' : 'random'); }
+    u.intent = it;
+  };
+  if (u.diveNext) return setI(B.dive);
+  if (u.phase === 2) {
+    u.ultTimer = (u.ultTimer || 0) + 1;
+    const every = Math.max(2, 5 - Math.floor(L / 2.5));
+    if (u.ultTimer >= every) { u.ultTimer = 0; return setI(B.ult); }
+  }
+  const pool = u.phase === 2 ? [...B.p2, ...B.p2, ...B.p1] : B.p1;
+  const score = (mv) => {
+    if (mv.kind === 'none') return 150 * (L >= 5 ? 1.2 : 0.8);
+    const dodge = L >= 4 ? 0.7 : 0.85; // lane attacks can be dodged by moving
+    if (mv.kind === 'cols') return mv.power * bestCols(st, u, mv.w, L, true).v * dodge;
+    if (mv.kind === 'track') return mv.power * Math.min(mv.n, foes.length || 1) * (L >= 4 ? 1.2 : 1);
+    return mv.power * foes.reduce((n, t) => n + foeValue(st, u, t, L), 0);
+  };
+  const mv = smart() ? pool.reduce((a, b) => (score(b) > score(a) ? b : a)) : pick(pool);
+  setI(mv);
+}
+function trackTargets(st, u, n, mode) {
+  const foes = fieldUnits(st, 1 - u.side);
+  if (!foes.length) return [];
+  const L = bossLevel(st);
+  const ranked = foes.slice().sort((a, b) => (mode === 'lowest' ? a.hp - b.hp : mode === 'highest' ? b.hp - a.hp : foeValue(st, u, b, L) - foeValue(st, u, a, L)));
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(mode === 'random' ? pick(foes) : ranked[i % ranked.length]);
+  return out;
+}
+function regroup(st, sideIdx, how) {
+  const s = st.sides[sideIdx];
+  const leaders = s.slots.filter(Boolean);
+  const slots = [null, null, null, null, null];
+  if (how === 'pull') {
+    const start = Math.max(0, Math.min(COLS - leaders.length, 2 - Math.floor((leaders.length - 1) / 2)));
+    leaders.forEach((uid, i) => { slots[start + i] = uid; });
+  } else {
+    const cols = shuffle([0, 1, 2, 3, 4]).slice(0, leaders.length);
+    leaders.forEach((uid, i) => { slots[cols[i]] = uid; });
+  }
+  s.slots = slots;
+  ev(st, { t: 'regroup', side: sideIdx, how });
+}
+function bossTurn(st, sideIdx) {
+  const side = st.sides[sideIdx], u = side.units[side.boss];
+  if (!u || u.ko) return;
+  if (!u.intent) planIntent(st, u);
+  const why = blockedReason(u);
+  if (why) {
+    step(st, 'info', u, why);
+    log(st, `${name(u)} ${why}${u.intent && u.intent.charge && u.intent.stage === 'ready' ? ` — ${u.intent.name} is cancelled!` : ' and loses its turn.'}`);
+    endStep(st);
+    if (u.flying) u.flying = false;
+    u.diveNext = false;
+    planIntent(st, u);
+    return;
+  }
+  const it = u.intent, mv = moveOf(u, it.id), B = BOSSES[u.fid];
+  if (it.charge && it.stage === 'charge') {
+    step(st, 'skill', u, `Charging ${mv.name}…`);
+    log(st, `${name(u)} is charging ${mv.name}! Break it to cancel the attack.`);
+    ev(st, { t: 'status', uid: u.uid, s: 'charge' });
+    it.stage = 'ready';
+    endStep(st);
+    return;
+  }
+  if (mv.fx === 'fly') {
+    step(st, 'skill', u, mv.name);
+    u.flying = true; u.diveNext = true;
+    log(st, `${name(u)} takes flight — out of reach until it dives!`);
+    ev(st, { t: 'status', uid: u.uid, s: 'fly' });
+    endStep(st);
+    planIntent(st, u);
+    return;
+  }
+  step(st, mv === B.ult ? 'final' : 'attack', u, mv.name, { boss: true });
+  if (mv.fx === 'shuffle' || mv.fx === 'pull') { regroup(st, 1 - sideIdx, mv.fx); log(st, mv.fx === 'pull' ? `${name(u)} pulls your team toward the center!` : `${name(u)} scrambles your formation!`); }
+  let targets = [];
+  if (mv.kind === 'cols') for (const c of it.cols || []) targets.push(...slotUnits(st, 1 - sideIdx, c));
+  else if (mv.kind === 'track') targets = trackTargets(st, u, mv.n, mv.pick || it.pick);
+  else targets = fieldUnits(st, 1 - sideIdx);
+  st.cur.targets = [...new Set(targets.map((t) => t.uid))];
+  if (mv.kind === 'cols') st.cur.cols = (it.cols || []).slice();
+  if (!targets.length) log(st, `${name(u)} uses ${mv.name}, but hits nothing!`);
+  else log(st, `${name(u)} uses ${mv.name}!`);
+  for (const t of targets) {
+    if (t.ko) continue;
+    const sts = (mv.st || []).slice();
+    if (mv.rst) sts.push(pick([['burn', 2], ['zap', 1], ['poison', 3], ['slowed', 1]]));
+    hit(st, u, t, { power: Math.round(mv.power * (B.pow || 1)), dmg: mv.dmg, src: F(u).type, attack: true, final: mv === B.ult, statuses: sts });
+  }
+  // sharper bosses press the advantage: a quick follow-up on the weakest fighter (more often at higher AI levels)
+  const L = bossLevel(st);
+  const fuChance = u.phase === 2 ? (L >= 3 ? Math.min(0.12 + 0.07 * (L - 3), 0.6) : 0) : (L >= 6 ? 0.08 * (L - 5) : 0);
+  if (st.phase === 'plan' && rnd() < fuChance) {
+    const t = trackTargets(st, u, 1, 'lowest')[0];
+    if (t && !t.ko) { log(st, `${name(u)} follows up on ${name(t)}!`); hit(st, u, t, { power: Math.round(70 * (B.pow || 1)), dmg: F(u).dmg, src: F(u).type, attack: true }); st.cur.targets = [...new Set([...st.cur.targets, t.uid])]; }
+  }
+  if (it.id === 'dive') { u.flying = false; u.diveNext = false; }
+  endStep(st);
+  cleanup(st);
+  if (!u.ko && st.phase === 'plan') planIntent(st, u);
+}
+function bossPhaseCheck(st) {
+  for (const s of st.sides) {
+    if (!s.boss) continue;
+    const u = s.units[s.boss];
+    if (!u || u.ko || u.phase !== 1 || u.hp > u.maxHp * 0.5) continue;
+    u.phase = 2; u.form = 'p2';
+    u.mods.push({ stat: 'patk', mult: 1.15, turns: 999 }, { stat: 'satk', mult: 1.15, turns: 999 });
+    if (st.cur) endStep(st);
+    step(st, 'effect', u, 'Phase 2!', { phase2: true });
+    log(st, `${BOSSES[u.fid].name} is enraged! ${F(u).name !== BOSSES[u.fid].name ? `It reveals its ${F(u).name} form! ` : ''}Its attacks grow stronger.`);
+    ev(st, { t: 'status', uid: u.uid, s: 'phase2' });
+    endStep(st);
+    if (u.intent && !(u.intent.charge && u.intent.stage === 'ready')) planIntent(st, u);
+  }
+}
+
+module.exports = { newGame, lock, runCpu, cpuPlan, validateTeam, randomTeam, COLS, METER, FS_COOLDOWN, BOSSES };

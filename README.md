@@ -31,3 +31,9 @@ Deploys to Render with `render.yaml` (free web service).
 
 ## Sprite Studio key
 Saving in the Studio needs the `STUDIO_KEY` environment variable (set it in Render → Environment). Without it the Studio is view-only. Enter the same key in the Studio's lock box to unlock saving.
+
+## Bosses
+`src/bosses.js` defines the 9 bosses (stats, moves, phase-2 moves, ultimate). A boss fills lanes 2–4, telegraphs its next move,
+can be Broken to cancel charged moves, and enters phase 2 below half HP. Wave 3 on Normal (50%) / Hard (75%) can be a boss.
+Boss Rush (`difficulty: 'rush'`) runs every boss in random order; the boss AI level rises with each boss defeated.
+Images: `public/images/bosses/<id>.webp`.

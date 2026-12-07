@@ -2,13 +2,13 @@ const path = require('path');
 const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
-const { fighters, assists, statuses } = require('./src/data');
+const { fighters, assists, statuses, bosses } = require('./src/data');
 const engine = require('./src/engine');
 
 const app = express();
 app.set('trust proxy', 1); // Render sits in front: use the client's IP
 app.use(express.static(path.join(__dirname, 'public')));
-app.get('/api/data', (req, res) => res.json({ fighters, assists, statuses }));
+app.get('/api/data', (req, res) => res.json({ fighters, assists, statuses, bosses }));
 app.get('/healthz', (req, res) => res.send('ok'));
 
 // ---- Sprite Studio: per-image focus (zoom + focal point) ----
@@ -144,7 +144,7 @@ io.on('connection', (socket) => {
   const fail = (msg) => socket.emit('fail', msg);
 
   socket.on('create', ({ name, token, mode, difficulty } = {}) => {
-    const room = { code: code(), mode: mode === 'pve' ? 'pve' : 'pvp', difficulty: difficulty || 'normal', players: [null, null], state: null, created: Date.now() };
+    const room = { code: code(), mode: mode === 'pve' ? 'pve' : 'pvp', difficulty: ['easy', 'normal', 'hard', 'rush'].includes(difficulty) ? difficulty : 'normal', players: [null, null], state: null, created: Date.now() };
     room.players[0] = { name: String(name || 'Player 1').slice(0, 16), token, socketId: socket.id, team: null };
     if (room.mode === 'pve') room.players[1] = { name: 'CPU', token: null, socketId: null, team: [] };
     rooms.set(room.code, room);
