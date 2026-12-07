@@ -127,6 +127,7 @@ function spawnWave(st) {
   const team = randomTeam(3, exclude);
   st.sides[1] = makeSide(st, `Wave ${st.wave}`, team, 1, { isCpu: true, scale, placement: shuffle([0, 1, 2, 3, 4]).slice(0, 3) });
   st.newWave = true;
+  for (const u of Object.values(st.sides[0].units)) u.echo = null; // multi-turn Final Smashes don't carry into the next wave
   step(st, 'wave', null, `Wave ${st.wave}`);
   log(st, `— Wave ${st.wave} of ${st.waves}: ${team.map((t) => fighters[t.fid].name).join(', ')} —`);
   endStep(st);
@@ -1201,6 +1202,7 @@ function resolveLane(st, sideIdx, u) {
   let pat = leaderAct(st, sideIdx, u);
   for (const pid of partners) {
     const p = side.units[pid];
+    if (st.newWave) break; // the wave was cleared: nothing carries over to the next one
     if (!p || p.ko || st.phase === 'over' || !onField(st, p)) continue;
     const lead = leaderOf(st, p) || p;
     if (!pat || pat.none || u.ko) pat = unitPattern(st, lead, { type: 'attack' });
@@ -1245,6 +1247,7 @@ function lock(st0, sideIdx, plan) {
     cleanup(st);
     const order = side.slots.slice();
     for (let c = 0; c < COLS && st.phase === 'plan'; c++) {
+      if (st.newWave) break; // wave cleared mid-turn: the rest of this turn's attacks are dropped, not carried into the next wave
       const u = order[c] && side.units[order[c]];
       if (!u || u.ko || !onField(st, u)) continue;
       resolveLane(st, sideIdx, u);
