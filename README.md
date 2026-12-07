@@ -36,4 +36,4 @@ Saving in the Studio needs the `STUDIO_KEY` environment variable (set it in Rend
 `src/bosses.js` defines the 9 bosses (stats, moves, phase-2 moves, ultimate). A boss fills lanes 2–4, telegraphs its next move,
 can be Broken to cancel charged moves, and enters phase 2 below half HP. Wave 3 on Normal (50%) / Hard (75%) can be a boss.
 Boss Rush (`difficulty: 'rush'`) runs every boss in random order; the boss AI level rises with each boss defeated.
-Images: `public/images/bosses/<id>.webp`.
+Images: `public/images/bosses/<id>.webp` (Dracula phase 2: `dracula2.png`).

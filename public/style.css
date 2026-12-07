@@ -571,3 +571,6 @@ button.big.danger { background: linear-gradient(180deg, #ff6b81, #e8344f); color
 .foeRow.boss { border-color: #7a3cff; }
 .slot.danger .card { box-shadow: 0 0 0 2px #ff4d5e, 0 0 12px rgba(255,77,94,.45); }
 #difficulty { min-width: 96px; }
+.pvBoss { width: 120px; height: 62px; border: 2px solid #7a3cff; border-radius: 9px; padding: 2px; }
+.stPrevs:has(.pvBoss) { grid-template-columns: 2fr 1fr 1fr 1fr; }
+#stTabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; } #stTabs button { font-size: 12px; padding: 7px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

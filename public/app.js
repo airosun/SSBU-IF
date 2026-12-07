@@ -42,7 +42,7 @@ let FOCUS = {};
 // where k = how much bigger "cover" is than "fit inside" for that image, so z = 1 looks the same either way.
 function focusCSS(key, f) {
   if (!f) return '';
-  const spirit = key.startsWith('spirit:');
+  const spirit = key.startsWith('spirit:') || key.startsWith('bosses/'); // these fit inside their frame by default
   if (!spirit && f.z < 1) return `object-fit:contain;object-position:${f.x}% ${f.y}%;transform:scale(${(f.z * (f.k || 1)).toFixed(3)});transform-origin:${f.x}% ${f.y}%`;
   return `object-position:${f.x}% ${f.y}%;transform:scale(${f.z});transform-origin:${f.x}% ${f.y}%`;
 }
@@ -55,7 +55,7 @@ function spiritIcon(a) { return `<span class="sicon t-${a.type}">${spiritImg(a)}
 const skinOf = (fid, sid) => (sid && (DATA.fighters[fid].skins || []).find((x) => x.id === sid)) || null;
 // fighter data for a unit/team entry, with its form and costume applied
 function FD(u) {
-  if (DATA.bosses && DATA.bosses[u.fid]) { const b = DATA.bosses[u.fid]; return u.phase === 2 && b.p2name ? { ...b, name: b.p2name } : b; }
+  if (DATA.bosses && DATA.bosses[u.fid]) { const b = DATA.bosses[u.fid]; return u.phase === 2 && b.p2name ? { ...b, name: b.p2name, ...(b.p2img ? { img: b.p2img, art: b.p2art } : {}) } : b; }
   const f = DATA.fighters[u.fid];
   const sk = skinOf(u.fid, u.skin);
   if (!f.forms) return sk ? { ...f, art: sk.art, name: sk.display || f.name } : f;

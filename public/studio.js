@@ -45,6 +45,14 @@
     const D = window.SSBU.data();
     if (!D) return [];
     if (st.tab === 'f') return Object.values(D.fighters).map((f) => ({ key: f.art, src: `images/${f.art}.png`, name: f.name, sub: f.series, kind: 'f', no: f.no }));
+    if (st.tab === 'b') {
+      const out = [];
+      Object.values(D.bosses || {}).sort((a, b) => a.name.localeCompare(b.name)).forEach((b, i) => {
+        out.push({ key: b.art, src: `images/${b.img}`, name: b.name, sub: 'Boss', kind: 'b', no: i * 2 });
+        if (b.p2img) out.push({ key: b.p2art, src: `images/${b.p2img}`, name: b.p2name || `${b.name} (phase 2)`, sub: `${b.name} · phase 2`, kind: 'b', no: i * 2 + 1 });
+      });
+      return out;
+    }
     if (st.tab === 's') return Object.values(D.assists).map((a) => ({ key: 'spirit:' + a.id, src: `images/spirits/${a.img}`, name: a.name, sub: a.series, kind: 's', no: a.no }));
     const out = [];
     for (const f of Object.values(D.fighters)) {
@@ -53,7 +61,7 @@
     }
     return out;
   }
-  const defOf = (kind) => (kind === 's' ? { x: 50, y: 50, z: 1 } : { x: 50, y: 20, z: 1 });
+  const defOf = (kind) => (kind === 's' || kind === 'b' ? { x: 50, y: 50, z: 1 } : { x: 50, y: 20, z: 1 });
   const styleOf = (f, key) => window.focusCSS(key || st.key || '', f);
   const same = (a, b) => ['x', 'y', 'z'].every((k) => Math.abs((a[k] || 0) - (b[k] || 0)) < 1e-6);
   const cur = () => images().find((i) => i.key === st.key) || st.item;
@@ -66,7 +74,7 @@
     const list = images().filter((i) => (!q || i.name.toLowerCase().includes(q) || i.sub.toLowerCase().includes(q)) && (!st.edited || F[i.key]))
       .sort((a, b) => (byName ? a.name.localeCompare(b.name) : (a.no ?? 9999) - (b.no ?? 9999) || a.sub.localeCompare(b.sub) || a.name.localeCompare(b.name)));
     $('#stGrid').innerHTML = list.map((i) => `<div class="gcell ${i.key === st.key ? 'focus' : ''} ${F[i.key] ? 'edited' : ''}" data-key="${esc(i.key)}">
-      <div class="portrait ${i.kind === 's' ? 'spP' : ''}"><img src="${esc(i.src)}" style="${F[i.key] ? styleOf(F[i.key], i.key) : ''}" alt="" onerror="this.remove()"></div>
+      <div class="portrait ${i.kind === 's' ? 'spP' : i.kind === 'b' ? 'bossP' : ''}"><img src="${esc(i.src)}" style="${F[i.key] ? styleOf(F[i.key], i.key) : ''}" alt="" onerror="this.remove()"></div>
       <div class="nm">${esc(i.name)}</div>${F[i.key] ? '<span class="skinct">✎</span>' : ''}</div>`).join('') || '<p class="muted">Nothing here.</p>';
     $('#stGrid').querySelectorAll('.gcell').forEach((c) => c.onclick = () => select(c.dataset.key));
   }
@@ -87,11 +95,11 @@
 
   function previews(item, f) {
     const img = `<img src="${esc(item.src)}" style="${styleOf(f)}" alt="">`;
-    const sp = item.kind === 's' ? 'spP' : '';
+    const sp = item.kind === 's' ? 'spP' : item.kind === 'b' ? 'bossP' : '';
     return `<div class="stPrevs">
-      <div><div class="pv pvCard"><div class="portrait ${sp}">${img}</div></div><small>Battle card</small></div>
+      <div><div class="pv ${item.kind === 'b' ? 'pvBoss' : 'pvCard'}"><div class="portrait ${sp}">${img}</div></div><small>Battle card</small></div>
       <div><div class="pv pvGrid"><div class="portrait ${sp}">${img}</div></div><small>Grid</small></div>
-      <div><div class="pv pvChip"><div class="portrait ${sp}">${img}</div></div><small>${item.kind === 's' ? 'Icon' : 'Bench'}</small></div>
+      <div><div class="pv pvChip"><div class="portrait ${sp}">${img}</div></div><small>${item.kind === 's' ? 'Icon' : item.kind === 'b' ? 'Foes list' : 'Bench'}</small></div>
       <div><div class="pv pvSplash"><div class="portrait ${sp}">${img}</div></div><small>Splash</small></div>
     </div>`;
   }
@@ -105,7 +113,7 @@
     const dirty = !same(saved || defOf(item.kind), f);
     ed.innerHTML = lockHTML() + `<div class="stHead"><div><b>${esc(item.name)}</b> <span class="muted">${esc(item.sub)}</span></div><span class="stState ${dirty ? 'dirty' : ''}">${dirty ? 'Unsaved' : saved ? 'Saved' : 'Default'}</span></div>
       <div class="stMain">
-        <div class="stStage"><div class="portrait ${item.kind === 's' ? 'spP' : ''}" id="stDrag"><img src="${esc(item.src)}" style="${styleOf(f)}" alt="" draggable="false"></div>
+        <div class="stStage"><div class="portrait ${item.kind === 's' ? 'spP' : item.kind === 'b' ? 'bossP' : ''}" id="stDrag"><img src="${esc(item.src)}" style="${styleOf(f)}" alt="" draggable="false"></div>
           <i class="stDot" style="left:${f.x}%;top:${f.y}%"></i><div class="stTip">Drag to move the focus · scroll or use the slider to zoom (below 1× fits the whole sprite)</div></div>
         <div class="stCtl">
           <label>Zoom <b>${f.z.toFixed(2)}×</b><input type="range" min="0.4" max="3" step="0.01" value="${f.z}" data-k="z"></label>

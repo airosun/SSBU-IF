@@ -542,7 +542,7 @@ function formOf(fid, form) {
   if (BOSSES[fid]) { // bosses: form 'p2' is phase 2
     const b = BOSSES[fid];
     if (form !== 'p2' || !b.p2name) return b;
-    return formCache['boss:' + fid] || (formCache['boss:' + fid] = { ...b, name: b.p2name });
+    return formCache['boss:' + fid] || (formCache['boss:' + fid] = { ...b, name: b.p2name, ...(b.p2img ? { img: b.p2img, art: b.p2art } : {}) });
   }
   const f = fighters[fid];
   if (!form || !f.forms || !f.forms[form]) return f;

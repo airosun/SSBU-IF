@@ -94,7 +94,7 @@ const BOSSES = {
   },
   dracula: {
     name: 'Dracula', series: 'Castlevania', type: 'Dark', dmg: 'Special', weak: 'Front', break: 6,
-    hp: 340, pow: 1.5, patk: 110, pdef: 95, satk: 130, sdef: 110, img: 'bosses/dracula.webp', p2name: 'True Dracula',
+    hp: 340, pow: 1.5, patk: 110, pdef: 95, satk: 130, sdef: 110, img: 'bosses/dracula.webp', p2name: 'True Dracula', p2img: 'bosses/dracula2.png',
     p1: [
       { id: 'hellfire', name: 'Hellfire', kind: 'track', n: 3, power: 95, dmg: 'Special', st: [['burn', 2]], text: 'Three fireballs; Burns.' },
       { id: 'inferno', name: 'Dark Inferno', kind: 'cols', w: 2, power: 180, dmg: 'Special', text: 'Dark flames over two lanes.' },
@@ -137,6 +137,7 @@ const BOSSES = {
 
 for (const [id, b] of Object.entries(BOSSES)) {
   b.id = id; b.boss = true; b.art = b.img.replace(/\.\w+$/, '');
+  if (b.p2img) b.p2art = b.p2img.replace(/\.\w+$/, '');
   b.arrows = []; b.series = b.series || 'Boss';
   const moves = [...b.p1, ...b.p2, b.ult, ...(b.dive ? [b.dive] : [])];
   b.skill = { name: 'Boss moves', cd: 0, startCd: 0, kind: 'Boss', text: moves.map((m) => `${m.name}: ${m.text}`).join(' ') };
