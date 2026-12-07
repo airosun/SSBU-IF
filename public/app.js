@@ -431,7 +431,7 @@ function renderPanel() {
   p.innerHTML = html;
   p.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => setAction(u, b.dataset.act));
   p.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => { mode = mode === b.dataset.a ? null : b.dataset.a; render(); });
-  p.querySelectorAll('[data-choice]').forEach((b) => b.onclick = () => { plan.actions[u.uid] = { type: 'skill', choice: b.dataset.choice }; render(); });
+  p.querySelectorAll('[data-choice]').forEach((b) => b.onclick = () => { plan.actions[u.uid] = { type: 'skill', choice: b.dataset.choice }; sel = null; render(); });
 }
 
 function setAction(u, type) {
@@ -441,6 +441,8 @@ function setAction(u, type) {
   if (type === 'attack') delete plan.actions[u.uid];
   else if (type === 'skill') plan.actions[u.uid] = { type: 'skill', choice: f.skill.choices ? f.skill.choices[0] : null };
   else if (type === 'final') plan.actions[u.uid] = { type: 'final' };
+  // action picked: deselect (a skill with options stays selected until its option is picked)
+  if (!(type === 'skill' && f.skill.choices)) sel = null;
   render();
 }
 
