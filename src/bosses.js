@@ -49,9 +49,9 @@ const BOSSES = {
     ],
     ult: { id: 'gigaflame', name: 'Giga Flame', kind: 'cols', w: 3, power: 230, dmg: 'Special', charge: true, st: [['burn', 3]], text: 'Charges, then blasts three lanes with fire.' },
   },
-  ganon: {
-    name: 'Ganon', series: 'Zelda', type: 'Dark', dmg: 'Phys', weak: 'Right', break: 6,
-    hp: 350, pow: 1.25, patk: 125, pdef: 105, satk: 100, sdef: 95, img: 'bosses/ganon.webp',
+  bossganon: { // id must not clash with the fighter Ganondorf ('ganon')
+    name: 'Boss Ganon', series: 'Zelda', type: 'Dark', dmg: 'Phys', weak: 'Right', break: 6,
+    hp: 350, pow: 1.25, patk: 125, pdef: 105, satk: 100, sdef: 95, img: 'bosses/bossganon.webp',
     p1: [
       { id: 'slash', name: 'Twin Blades', kind: 'cols', w: 2, power: 170, dmg: 'Phys', text: 'Slashes two lanes.' },
       { id: 'bolt', name: 'Dark Bolt', kind: 'track', n: 1, pick: 'highest', power: 165, dmg: 'Special', text: 'Strikes the fighter with the most HP.' },

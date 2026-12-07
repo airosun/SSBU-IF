@@ -698,4 +698,5 @@ kingSlime:1331 mumbo:1340 gruntilda:1344 geese:1360 creeper:1431 tifa:1440 ifrit
     if (assists[id]) assists[id].no = +n;
   }
 }
+for (const id of Object.keys(BOSSES)) if (fighters[id]) throw new Error(`Boss id "${id}" clashes with a fighter id`);
 module.exports = { fighters, assists, statuses, bosses: BOSSES, HP_SCALE, TYPE_BONUS, formOf };
