@@ -140,8 +140,9 @@ for (const [id, b] of Object.entries(BOSSES)) {
   if (b.p2img) b.p2art = b.p2img.replace(/\.\w+$/, '');
   b.arrows = []; b.series = b.series || 'Boss';
   const moves = [...b.p1, ...b.p2, b.ult, ...(b.dive ? [b.dive] : [])];
-  b.skill = { name: 'Boss moves', cd: 0, startCd: 0, kind: 'Boss', text: moves.map((m) => `${m.name}: ${m.text}`).join(' ') };
-  b.final = { name: b.ult.name, text: b.ult.text, shape: 'all' };
+  const dmgOf = (m) => (m.dmg ? ` (${m.dmg === 'Phys' ? 'Physical' : 'Special'})` : '');
+  b.skill = { name: 'Boss moves', cd: 0, startCd: 0, kind: 'Boss', text: moves.map((m) => `${m.name}${dmgOf(m)}: ${m.text}`).join(' ') };
+  b.final = { name: b.ult.name, text: `${b.ult.text}${dmgOf(b.ult)}`, shape: 'all' };
 }
 
 module.exports = { BOSSES };

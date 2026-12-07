@@ -1450,7 +1450,7 @@ function planIntent(st, u) {
   const smart = () => rnd() < Math.min(0.25 + 0.09 * L, 0.95);
   const foes = fieldUnits(st, 1 - u.side);
   const setI = (mv) => {
-    const it = { id: mv.id, name: mv.name, kind: mv.kind, power: mv.power || 0, charge: !!mv.charge, stage: mv.charge ? 'charge' : 'ready', text: mv.text };
+    const it = { id: mv.id, name: mv.name, kind: mv.kind, dmg: mv.dmg || null, power: mv.power || 0, charge: !!mv.charge, stage: mv.charge ? 'charge' : 'ready', text: mv.text };
     if (mv.kind === 'cols') it.cols = bestCols(st, u, mv.w, L, smart()).cols;
     if (mv.kind === 'track') { it.n = mv.n; it.pick = mv.pick || (L >= 4 ? 'smart' : 'random'); }
     u.intent = it;

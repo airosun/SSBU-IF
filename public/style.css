@@ -574,3 +574,6 @@ button.big.danger { background: linear-gradient(180deg, #ff6b81, #e8344f); color
 .pvBoss { width: 120px; height: 62px; border: 2px solid #7a3cff; border-radius: 9px; padding: 2px; }
 .stPrevs:has(.pvBoss) { grid-template-columns: 2fr 1fr 1fr 1fr; }
 #stTabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; } #stTabs button { font-size: 12px; padding: 7px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dmgTag { display: inline-block; font-size: 9px; font-weight: 800; letter-spacing: .5px; border-radius: 4px; padding: 0 4px; vertical-align: 1px; }
+.dmgTag.phys { background: rgba(255,138,61,.2); color: #ffb27a; }
+.dmgTag.spec { background: rgba(45,212,191,.18); color: #7de8d6; }

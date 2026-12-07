@@ -964,9 +964,9 @@ function renderFoes() {
     ${rows.map(({ u, where }) => {
       const f = FD(u), f0 = DATA.fighters[u.fid] || f;
       if (u.boss) {
-        const mv = (m) => `<li><b>${esc(m.name)}</b> <span class="muted">${m.kind === 'cols' ? `${m.w} lane${m.w > 1 ? 's' : ''}` : m.kind === 'track' ? `${m.n} target${m.n > 1 ? 's' : ''}` : m.kind === 'all' ? 'every lane' : 'special'}${m.charge ? ' · charged' : ''}</span> — ${esc(m.text)}</li>`;
+        const mv = (m) => `<li><b>${esc(m.name)}</b> ${dmgTag(m.dmg)} <span class="muted">${m.kind === 'cols' ? `${m.w} lane${m.w > 1 ? 's' : ''}` : m.kind === 'track' ? `${m.n} target${m.n > 1 ? 's' : ''}` : m.kind === 'all' ? 'every lane' : 'special'}${m.charge ? ' · charged' : ''}</span> — ${esc(m.text)}</li>`;
         return `<div class="foeRow boss">
-          <div class="foeTop">${portrait(f)}<div><b>${esc(f.name)}</b> <span class="muted">Boss${u.phase === 2 ? ' · Phase 2' : ''}</span><div class="muted"><i class="tdot t-${f.type}"></i> ${f.type} · weak ${f.weak.toLowerCase()} · break ${f.break} · immune to Stun, Sleep, Freeze, Slow</div>
+          <div class="foeTop">${portrait(f)}<div><b>${esc(f.name)}</b> <span class="muted">Boss${u.phase === 2 ? ' · Phase 2' : ''}</span><div class="muted"><i class="tdot t-${f.type}"></i> ${f.type} · mostly ${f.dmg === 'Phys' ? 'Physical' : 'Special'} · weak ${f.weak.toLowerCase()} · break ${f.break} · immune to Stun, Sleep, Freeze, Slow</div>
           <div class="hpline"><span class="hpbar"><i style="width:${Math.max(0, Math.round((u.hp / u.maxHp) * 100))}%"></i></span><small>${u.hp}/${u.maxHp}</small></div></div></div>
           <p class="intentLine">${intentText(u) || ''}</p>
           <div class="dexSec">Moves</div><ul class="bossMoves">${f.p1.map(mv).join('')}</ul>
@@ -994,13 +994,15 @@ $('#foes').onclick = (e) => { if (e.target.id === 'foes') $('#foes').classList.r
 
 
 // ---------- Boss card ----------
+// Physical vs Special label for boss moves
+const dmgTag = (d) => (d ? `<span class="dmgTag ${d === 'Phys' ? 'phys' : 'spec'}">${d === 'Phys' ? 'Physical' : 'Special'}</span>` : '');
 function intentText(b) {
   const it = b.intent;
   if (!it) return '';
   if (b.flying) return `<b>Airborne</b> · out of reach — dives next turn`;
   const where = it.kind === 'cols' ? `lane${it.cols.length > 1 ? 's' : ''} ${it.cols.map((c) => c + 1).join(', ')}` : it.kind === 'all' ? 'every lane' : it.kind === 'track' ? `${it.n} fighter${it.n > 1 ? 's' : ''} it picks${it.pick === 'lowest' ? ' (weakest)' : it.pick === 'highest' ? ' (healthiest)' : ''}` : '';
   const charge = it.charge ? (it.stage === 'charge' ? 'Charges up: ' : '<span class="go">FIRES:</span> ') : '';
-  return `<span class="lbl">NEXT</span> ${charge}<b>${esc(it.name)}</b>${where ? ` → ${where}` : ''}`;
+  return `<span class="lbl">NEXT</span> ${charge}<b>${esc(it.name)}</b> ${dmgTag(it.dmg)}${where ? ` → ${where}` : ''}`;
 }
 function bossCardHTML(b) {
   const f = FD(b);
