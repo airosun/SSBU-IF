@@ -397,7 +397,12 @@ function hit(st, att, tgt, o) {
   if (o.attack && hasAssist(att, 'vs_broken') && has(tgt, 'broken') && spiritEv(st, att)) m *= bonus(att) ? 1.5 : 1.3;
   if (o.attack && onField(st, att)) {
     const lane = slotUnits(st, att.side, colOf(st, att));
-    if (lane.length > 1) { const tu = lane.filter((x) => hasAssist(x, 'team_up')); if (tu.length) m *= tu.some(bonus) ? 1.3 : 1.2; }
+    if (lane.length > 1) {
+      // Team Combo: x1.1 per fighter in the combo, and another x1.1 when they're all from the same series
+      m *= Math.pow(1.1, lane.length);
+      if (lane.every((x) => F(x).series === F(lane[0]).series)) m *= 1.1;
+      const tu = lane.filter((x) => hasAssist(x, 'team_up')); if (tu.length) m *= tu.some(bonus) ? 1.3 : 1.2;
+    }
   }
   if (hasAssist(tgt, 'dillon') && o.attack && tgt.dillonTurn !== st.turn) { tgt.dillonTurn = st.turn; spiritEv(st, tgt); m *= bonus(tgt) ? 0.5 : 0.6; }
   if (o.attack && hasAssist(att, 'goroh') && tgt.hp < tgt.maxHp * 0.5 && spiritEv(st, att)) m *= bonus(att) ? 1.4 : 1.25;
@@ -545,7 +550,7 @@ function performAttack(st, a, base, pat, o = {}) {
       if (hasAssist(a, 'wily') && rnd() < (bonus(a) ? 0.5 : 0.3) && spiritEv(st, a)) statuses.push(pick([['burn', 2], ['freeze', 1], ['zap', 1]]));
       let dmgType = o.dmg || (isP ? F(base).dmg : F(a).dmg);
       let atkStat = null;
-      if (a.timed.arm && a.timed.arm.name === 'Ramram' && !o.dmg) { dmgType = 'Special'; atkStat = 'patk'; }
+      if (a.timed.arm && a.timed.arm.name === 'Ramram' && !o.dmg && !isP) { dmgType = 'Special'; atkStat = 'patk'; }
       if (dmgType === 'Special' && hasAssist(a, 'phosphora') && spiritEv(st, a)) statuses.push(['zap', 1]);
       if (a.timed.levin > 0) statuses.push(['zap', 1]);
       const pk = o.pikmin;

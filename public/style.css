@@ -577,3 +577,14 @@ button.big.danger { background: linear-gradient(180deg, #ff6b81, #e8344f); color
 .dmgTag { display: inline-block; font-size: 9px; font-weight: 800; letter-spacing: .5px; border-radius: 4px; padding: 0 4px; vertical-align: 1px; }
 .dmgTag.phys { background: rgba(255,138,61,.2); color: #ffb27a; }
 .dmgTag.spec { background: rgba(45,212,191,.18); color: #7de8d6; }
+
+/* dragging fighters between lanes */
+#myRow .card.draggable, #myRow .mcard.draggable { touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
+.dragGhost { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; opacity: .75; transform-origin: 50% 0; box-shadow: 0 12px 30px rgba(0,0,0,.6); border-color: var(--accent) !important; transition: none !important; }
+.dragSource { opacity: .3; }
+#myRow.dragging .slot { outline: 1px dashed rgba(255,255,255,.15); outline-offset: -2px; }
+#myRow .slot.dropHere { outline: 2px solid var(--good); background: rgba(61,220,132,.1); }
+#myRow .slot.dropCombo { outline: 2px solid var(--accent); background: rgba(255,204,51,.12); }
+#myRow .slot.dropCombo::after { content: 'COMBO'; position: absolute; top: 4px; left: 50%; transform: translateX(-50%); font-size: 9px; font-weight: 900; letter-spacing: 1px; color: #1b1300; background: var(--accent); border-radius: 4px; padding: 1px 5px; z-index: 4; }
+#myRow .slot { position: relative; }
+#myRow img { -webkit-user-drag: none; user-drag: none; }

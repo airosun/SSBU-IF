@@ -372,8 +372,9 @@ function render() {
   };
   $('#enemyBench').innerHTML = benchHTML(1 - you);
   $('#myBench').innerHTML = benchHTML(you);
-  $('#myRow').querySelectorAll('.slot').forEach((s) => s.onclick = () => onMySlot(+s.dataset.col));
-  $('#myRow').querySelectorAll('.mcard').forEach((m) => m.onclick = (ev) => { ev.stopPropagation(); inspect = null; sel = sel === m.dataset.uid ? null : m.dataset.uid; mode = null; render(); });
+  $('#myRow').querySelectorAll('.slot').forEach((s) => s.onclick = () => { if (dragJustEnded) return; onMySlot(+s.dataset.col); });
+  $('#myRow').querySelectorAll('.mcard').forEach((m) => m.onclick = (ev) => { ev.stopPropagation(); if (dragJustEnded) return; inspect = null; sel = sel === m.dataset.uid ? null : m.dataset.uid; mode = null; render(); });
+  if (canPlan()) $('#myRow').querySelectorAll('.card, .mcard').forEach((el) => { el.classList.add('draggable'); el.onpointerdown = (e) => dragStart(e, el.dataset.uid); });
   $('#enemyRow').querySelectorAll('.mcard').forEach((m) => m.onclick = (ev) => { ev.stopPropagation(); inspect = m.dataset.uid; sel = null; mode = null; render(); });
   $('#enemyRow').querySelectorAll('.slot').forEach((s) => s.onclick = () => { const uid = sideOf(1 - you).slots[+s.dataset.col]; if (uid) { inspect = uid; sel = null; mode = null; render(); } });
   $('#enemyRow').classList.toggle('hasBoss', !!boss);
@@ -451,6 +452,7 @@ function onMySlot(col) {
   if (mode === 'move' && sel) { planMove(sel, col); mode = null; return render(); }
   if (mode === 'combo' && sel && uid && uid !== sel) { planCombo(sel, uid); mode = null; return render(); }
   if (!uid) { if (sel && !leaderOfUid(you, sel)) planMove(sel, col); else if (sel) toast('Disband the combo first.'); mode = null; return render(); }
+  if (sel && sel !== uid && plan.slots.includes(sel) && !mode) { planMove(sel, col); sel = null; return render(); } // tap two fighters to swap them
   sel = sel === uid ? null : uid; mode = null;
   render();
 }
@@ -489,6 +491,7 @@ function planMove(uid, col) {
 function planCombo(uid, baseUid) {
   const me = sideOf(you), u = me.units[uid];
   if (leaderOfUid(you, baseUid)) return toast('Pick the fighter leading that lane.');
+  if (leaderOfUid(you, uid)) return toast('Disband the combo first.');
   const base = me.units[baseUid], bf = FD(base);
   const blocked = ['stun', 'sleep', 'freeze', 'broken'].find((x) => has(base, x));
   if (blocked) return toast(`${bf.name} is ${{ stun: 'stunned', sleep: 'asleep', freeze: 'frozen', broken: 'dizzy' }[blocked]} and can't lead a combo.`);
@@ -504,6 +507,7 @@ function planCombo(uid, baseUid) {
   delete plan.actions[baseUid]; // a leader can only normal attack while stacked
   plan.ops.push({ type: 'join', uid, base: baseUid });
   sel = uid;
+  return true;
 }
 $('#btnEnd').onclick = () => {
   if (!canPlan()) return;
@@ -1017,4 +1021,78 @@ function bossCardHTML(b) {
     <div class="sts">${sts.join('')}</div>
     <div class="intent ${b.intent && b.intent.charge && b.intent.stage === 'ready' ? 'hot' : ''}">${intentText(b)}</div>
   </div>`;
+}
+
+
+// ---------- drag fighters between lanes ----------
+// Drop on an empty lane = move there (a combo partner disbands into it). Drop on a fighter = join its combo as a partner;
+// if that fighter can't take another partner, the dragged fighter just returns to where it was.
+let drag = null, dragJustEnded = false;
+function dragStart(e, uid) {
+  if (!canPlan() || e.button > 0) return;
+  if (e.pointerType === 'mouse') e.preventDefault(); // no native image drag
+  drag = { uid, x: e.clientX, y: e.clientY, el: e.currentTarget, ghost: null, over: null, pid: e.pointerId };
+  window.addEventListener('pointermove', dragMove);
+  window.addEventListener('pointerup', dragEnd);
+  window.addEventListener('pointercancel', dragCancel);
+}
+function dragSlotAt(x, y) {
+  const el = document.elementFromPoint(x, y);
+  const slot = el && el.closest('#myRow .slot');
+  return slot ? +slot.dataset.col : null;
+}
+function dragMove(e) {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.ghost) {
+    if (Math.hypot(dx, dy) < 10) return;
+    const r = drag.el.getBoundingClientRect();
+    const g = drag.el.cloneNode(true);
+    g.classList.add('dragGhost'); g.style.width = r.width + 'px'; g.style.height = r.height + 'px';
+    document.body.appendChild(g);
+    drag.ghost = g; drag.ox = drag.x - r.left; drag.oy = drag.y - r.top;
+    drag.el.classList.add('dragSource');
+    $('#myRow').classList.add('dragging');
+  }
+  e.preventDefault();
+  drag.ghost.style.transform = `translate(${e.clientX - drag.ox}px, ${e.clientY - drag.oy - 24}px) scale(.85)`;
+  drag.ghost.style.display = 'none';
+  const col = dragSlotAt(e.clientX, e.clientY);
+  drag.ghost.style.display = '';
+  if (col !== drag.over) {
+    document.querySelectorAll('#myRow .slot.dropHere, #myRow .slot.dropCombo').forEach((s) => s.classList.remove('dropHere', 'dropCombo'));
+    drag.over = col;
+    if (col != null) {
+      const s = document.querySelector(`#myRow .slot[data-col="${col}"]`);
+      const occ = plan.slots[col];
+      if (s && occ !== drag.uid) s.classList.add(occ ? 'dropCombo' : 'dropHere');
+    }
+  }
+}
+function dragCleanup() {
+  window.removeEventListener('pointermove', dragMove);
+  window.removeEventListener('pointerup', dragEnd);
+  window.removeEventListener('pointercancel', dragCancel);
+  if (drag && drag.ghost) drag.ghost.remove();
+  $('#myRow').classList.remove('dragging');
+  drag = null;
+}
+function dragCancel() { const had = drag && drag.ghost; dragCleanup(); if (had) render(); }
+function dragEnd(e) {
+  if (!drag) return;
+  const d = drag;
+  if (!d.ghost) { dragCleanup(); return; } // a plain tap: let the click handlers run
+  d.ghost.style.display = 'none';
+  const col = dragSlotAt(e.clientX, e.clientY);
+  dragCleanup();
+  dragJustEnded = true; setTimeout(() => { dragJustEnded = false; }, 0);
+  if (col != null && canPlan()) {
+    const occ = plan.slots[col];
+    const isPartner = !!leaderOfUid(you, d.uid);
+    if (!occ) { if (isPartner) planDisband(d.uid, col); else planMove(d.uid, col); sel = null; mode = null; }
+    else if (occ !== d.uid && occ !== leaderOfUid(you, d.uid)) {
+      if (planCombo(d.uid, occ)) { mode = null; toast(`${FD(sideOf(you).units[d.uid]).name} joins ${FD(sideOf(you).units[occ]).name}'s combo`, true); }
+    }
+  }
+  render();
 }
