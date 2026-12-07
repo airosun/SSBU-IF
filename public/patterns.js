@@ -9,7 +9,7 @@
     if (shape === 'F') return { arrows: ['F'], all: false, none: false };
     return { arrows: ownArrows.slice(), all: false, none: false };
   };
-  const megawatt = (arrows) => (arrows.includes('F') ? ['F'] : [arrows[0]]);
+  const megawatt = () => ['F']; // Megawatt: one big punch straight across
 
   // f: fighter data, unit: { timed }, action: { type, choice }, ctx: { copied: fighter data of enemy across (Kirby), base: pattern of combo base }
   function pattern(f, unit, action, ctx = {}) {
