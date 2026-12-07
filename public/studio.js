@@ -1,0 +1,142 @@
+// Sprite Studio: set how each fighter / costume / form / Spirit image is framed.
+// Focus = zoom toward a focal point; saved per image and used everywhere that image shows.
+(function () {
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const st = { tab: 'f', q: '', edited: false, key: null, draft: null, back: 'home' };
+
+  function images() {
+    const D = window.SSBU.data();
+    if (!D) return [];
+    if (st.tab === 'f') return Object.values(D.fighters).map((f) => ({ key: f.art, src: `images/${f.art}.png`, name: f.name, sub: f.series, kind: 'f' }));
+    if (st.tab === 's') return Object.values(D.assists).map((a) => ({ key: 'spirit:' + a.id, src: `images/spirits/${a.img}`, name: a.name, sub: a.series, kind: 's' }));
+    const out = [];
+    for (const f of Object.values(D.fighters)) {
+      for (const sk of f.skins || []) out.push({ key: sk.art, src: `images/${sk.art}.png`, name: sk.display || sk.name, sub: f.name, kind: 'f' });
+      if (f.forms) for (const [fn, fm] of Object.entries(f.forms)) out.push({ key: fm.art, src: `images/${fm.art}.png`, name: fn, sub: f.name, kind: 'f' });
+    }
+    return out;
+  }
+  const defOf = (kind) => (kind === 's' ? { x: 50, y: 50, z: 1 } : { x: 50, y: 20, z: 1 });
+  const styleOf = (f) => `object-position:${f.x}% ${f.y}%;transform:scale(${f.z});transform-origin:${f.x}% ${f.y}%`;
+  const cur = () => images().find((i) => i.key === st.key) || st.item;
+
+  function renderList() {
+    const F = window.SSBU.focus();
+    document.querySelectorAll('#stTabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === st.tab));
+    const q = st.q.toLowerCase();
+    const list = images().filter((i) => (!q || i.name.toLowerCase().includes(q) || i.sub.toLowerCase().includes(q)) && (!st.edited || F[i.key]));
+    $('#stGrid').innerHTML = list.map((i) => `<div class="gcell ${i.key === st.key ? 'focus' : ''} ${F[i.key] ? 'edited' : ''}" data-key="${esc(i.key)}">
+      <div class="portrait ${i.kind === 's' ? 'spP' : ''}"><img src="${esc(i.src)}" style="${F[i.key] ? styleOf(F[i.key]) : ''}" alt="" onerror="this.remove()"></div>
+      <div class="nm">${esc(i.name)}</div>${F[i.key] ? '<span class="skinct">✎</span>' : ''}</div>`).join('') || '<p class="muted">Nothing here.</p>';
+    $('#stGrid').querySelectorAll('.gcell').forEach((c) => c.onclick = () => select(c.dataset.key));
+  }
+
+  function select(key) {
+    const item = images().find((i) => i.key === key);
+    if (!item) return;
+    st.key = key; st.item = item;
+    const F = window.SSBU.focus();
+    st.draft = { ...(F[key] || defOf(item.kind)) };
+    renderEditor(); renderList();
+    $('#stEditor').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  function previews(item, f) {
+    const img = `<img src="${esc(item.src)}" style="${styleOf(f)}" alt="">`;
+    const sp = item.kind === 's' ? 'spP' : '';
+    return `<div class="stPrevs">
+      <div><div class="pv pvCard"><div class="portrait ${sp}">${img}</div></div><small>Battle card</small></div>
+      <div><div class="pv pvGrid"><div class="portrait ${sp}">${img}</div></div><small>Grid</small></div>
+      <div><div class="pv pvChip"><div class="portrait ${sp}">${img}</div></div><small>${item.kind === 's' ? 'Icon' : 'Bench'}</small></div>
+      <div><div class="pv pvSplash"><div class="portrait ${sp}">${img}</div></div><small>Splash</small></div>
+    </div>`;
+  }
+
+  function renderEditor() {
+    const item = cur();
+    const ed = $('#stEditor');
+    if (!item) { ed.innerHTML = '<p class="muted">Pick an image below to adjust how it\'s framed.</p>'; return; }
+    const f = st.draft;
+    const saved = window.SSBU.focus()[item.key];
+    const dirty = JSON.stringify(saved || defOf(item.kind)) !== JSON.stringify(f);
+    ed.innerHTML = `<div class="stHead"><div><b>${esc(item.name)}</b> <span class="muted">${esc(item.sub)}</span></div><span class="stState ${dirty ? 'dirty' : ''}">${dirty ? 'Unsaved' : saved ? 'Saved' : 'Default'}</span></div>
+      <div class="stMain">
+        <div class="stStage"><div class="portrait ${item.kind === 's' ? 'spP' : ''}" id="stDrag"><img src="${esc(item.src)}" style="${styleOf(f)}" alt="" draggable="false"></div>
+          <i class="stDot" style="left:${f.x}%;top:${f.y}%"></i><div class="stTip">Drag to move the focus · scroll or use the slider to zoom</div></div>
+        <div class="stCtl">
+          <label>Zoom <b>${f.z.toFixed(2)}×</b><input type="range" min="1" max="3" step="0.01" value="${f.z}" data-k="z"></label>
+          <label>Focus X <b>${Math.round(f.x)}%</b><input type="range" min="0" max="100" step="0.5" value="${f.x}" data-k="x"></label>
+          <label>Focus Y <b>${Math.round(f.y)}%</b><input type="range" min="0" max="100" step="0.5" value="${f.y}" data-k="y"></label>
+          <div class="stBtns"><button id="stReset">Reset</button><button class="big" id="stSave" ${dirty ? '' : 'disabled'}>Save</button></div>
+          ${previews(item, f)}
+        </div>
+      </div>
+      <div class="stIO"><button class="ghost small" id="stExport">Download focus.json</button><label class="ghost small fileBtn">Import focus.json<input type="file" id="stImport" accept="application/json,.json"></label></div>`;
+    ed.querySelectorAll('input[type=range]').forEach((r) => r.oninput = () => { st.draft[r.dataset.k] = +r.value; refresh(); });
+    $('#stReset').onclick = () => { st.draft = defOf(item.kind); save(true); };
+    $('#stSave').onclick = () => save(false);
+    $('#stExport').onclick = exportFile;
+    $('#stImport').onchange = importFile;
+    const stage = $('#stDrag');
+    let drag = null;
+    stage.onpointerdown = (e) => { drag = { x: e.clientX, y: e.clientY, f: { ...st.draft } }; stage.setPointerCapture(e.pointerId); };
+    stage.onpointermove = (e) => {
+      if (!drag) return;
+      const r = stage.getBoundingClientRect();
+      st.draft.x = Math.min(100, Math.max(0, drag.f.x + ((e.clientX - drag.x) / r.width) * 100));
+      st.draft.y = Math.min(100, Math.max(0, drag.f.y + ((e.clientY - drag.y) / r.height) * 100));
+      refresh();
+    };
+    stage.onpointerup = stage.onpointercancel = () => { drag = null; };
+    stage.onwheel = (e) => { e.preventDefault(); st.draft.z = Math.min(3, Math.max(1, st.draft.z - e.deltaY * 0.0015)); refresh(); };
+  }
+  // update without rebuilding (keeps the drag / slider alive)
+  function refresh() {
+    const item = cur(); const f = st.draft;
+    const css = styleOf(f);
+    $('#stEditor').querySelectorAll('img').forEach((im) => { im.style.cssText = css; });
+    const dot = $('#stEditor .stDot'); if (dot) { dot.style.left = f.x + '%'; dot.style.top = f.y + '%'; }
+    $('#stEditor').querySelectorAll('input[type=range]').forEach((r) => { r.value = f[r.dataset.k]; r.previousElementSibling.textContent = r.dataset.k === 'z' ? f.z.toFixed(2) + '×' : Math.round(f[r.dataset.k]) + '%'; });
+    const saved = window.SSBU.focus()[item.key];
+    const dirty = JSON.stringify(saved || defOf(item.kind)) !== JSON.stringify(f);
+    const s = $('#stEditor .stState'); s.textContent = dirty ? 'Unsaved' : saved ? 'Saved' : 'Default'; s.classList.toggle('dirty', dirty);
+    $('#stSave').disabled = !dirty;
+  }
+  async function post(body) {
+    const r = await fetch('/api/focus', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || 'Save failed');
+    window.SSBU.setFocus(j.focus);
+  }
+  async function save(reset) {
+    const item = cur();
+    try {
+      await post(reset ? { key: item.key, reset: true } : { key: item.key, ...st.draft });
+      window.SSBU.toast(reset ? 'Reset to default' : 'Saved', true);
+      renderEditor(); renderList();
+    } catch (e) { window.SSBU.toast(e.message); }
+  }
+  function exportFile() {
+    const blob = new Blob([JSON.stringify(window.SSBU.focus(), null, 1)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'focus.json'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  async function importFile(e) {
+    const file = e.target.files[0]; if (!file) return;
+    try { await post({ replace: true, all: JSON.parse(await file.text()) }); window.SSBU.toast('Imported', true); select(st.key); renderList(); } catch (err) { window.SSBU.toast('Could not import: ' + err.message); }
+  }
+
+  window.Studio = {
+    open() {
+      const a = document.querySelector('.screen.active');
+      if (a && a.id !== 'studio') st.back = a.id;
+      window.SSBU.show('studio'); renderList(); renderEditor();
+    },
+    refresh() { if (document.querySelector('#studio.active')) { renderList(); if (st.key && !document.querySelector('#stEditor input:active')) renderEditor(); } },
+  };
+  document.querySelectorAll('#stTabs button').forEach((b) => b.onclick = () => { st.tab = b.dataset.tab; renderList(); });
+  $('#stSearch').oninput = (e) => { st.q = e.target.value; renderList(); };
+  $('#stEdited').onchange = (e) => { st.edited = e.target.checked; renderList(); };
+  $('#btnStudioBack').onclick = () => window.SSBU.show(st.back || 'home');
+})();

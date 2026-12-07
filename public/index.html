@@ -12,20 +12,30 @@
     <section id="home" class="screen active">
       <div class="logo"><span class="l1">SSBU</span><span class="l2">IF</span></div>
       <p class="tag">5 lanes · 3 fighters · aim your arrows</p>
-      <label class="field">Your name<input id="name" maxlength="16" placeholder="Player"></label>
-      <div class="stack">
+      <div class="homeCard">
+        <label class="field">Your name<input id="name" maxlength="16" placeholder="Player"></label>
+      </div>
+      <div class="homeCard">
+        <div class="hlbl">Play a friend</div>
         <button id="btnCreate" class="big">Create PvP room</button>
         <div class="row"><input id="joinCode" maxlength="4" placeholder="CODE"><button id="btnJoin">Join</button></div>
+      </div>
+      <div class="homeCard">
+        <div class="hlbl">Play solo · 3 waves</div>
         <div class="row pve">
           <select id="difficulty">
             <option value="easy">Easy</option>
             <option value="normal" selected>Normal</option>
             <option value="hard">Hard</option>
           </select>
-          <button id="btnPve" class="big alt">Play vs CPU (3 waves)</button>
+          <button id="btnPve" class="big alt">Play vs CPU</button>
         </div>
-        <button id="btnDex" class="ghost">Dex · fighters &amp; Spirits</button>
-        <button id="btnHow" class="ghost">How to play</button>
+      </div>
+      <div class="homeLinks">
+        <button id="btnDex"><span class="ico">📖</span>Dex</button>
+        <button class="btnTypes"><span class="ico">◈</span>Types</button>
+        <button id="btnHow"><span class="ico">?</span>Rules</button>
+        <button id="btnStudio"><span class="ico">✎</span>Studio</button>
       </div>
     </section>
 
@@ -35,11 +45,18 @@
         <button class="ghost small" id="btnLeave">✕</button>
         <div class="title">Build your team <span id="roomInfo"></span></div>
         <button class="ghost small" id="btnDex2">Dex</button>
+        <button class="ghost small btnTypes">Types</button>
         <button class="small" id="btnRandom">Random</button>
       </header>
       <div id="lobby" class="lobby"></div>
       <div class="team" id="team"></div>
-      <div class="detail" id="fDetail"><p class="muted">Tap a fighter to see their kit. Your first 3 picks start on the field; picks 4–6 wait on the bench.</p></div>
+      <div class="filterBar">
+        <input id="fSearch" class="dexSearch" placeholder="Search fighters or series">
+        <div class="typeFilter" id="fTypes">
+          <button data-type="Attack"><i class="tdot t-Attack"></i>Attack</button><button data-type="Grab"><i class="tdot t-Grab"></i>Grab</button><button data-type="Shield"><i class="tdot t-Shield"></i>Shield</button><button data-type="Light"><i class="tdot t-Light"></i>Light</button><button data-type="Dark"><i class="tdot t-Dark"></i>Dark</button>
+        </div>
+        <p class="hint muted">Tap a fighter to see their kit and add them. Picks 1–3 start on the field; 4–6 wait on the bench.</p>
+      </div>
       <div class="grid" id="fGrid"></div>
       <footer class="bar bottom"><button id="btnReady" class="big">Ready</button></footer>
     </section>
@@ -49,15 +66,36 @@
       <header class="bar">
         <button class="ghost small" id="btnDexBack">←</button>
         <div class="title">Dex <span class="muted" id="dexCount"></span></div>
-        <span style="width:36px"></span>
+        <button class="ghost small btnTypes">Types</button>
       </header>
+      <div class="filterBar">
       <div class="seg" id="dexTabs"><button data-tab="f" class="on">Fighters</button><button data-tab="s">Spirits</button></div>
       <input id="dexSearch" class="dexSearch" placeholder="Search name or series">
       <div class="typeFilter" id="dexTypes">
         <button data-type="Attack"><i class="tdot t-Attack"></i>Attack</button><button data-type="Grab"><i class="tdot t-Grab"></i>Grab</button><button data-type="Shield"><i class="tdot t-Shield"></i>Shield</button><button data-type="Light"><i class="tdot t-Light"></i>Light</button><button data-type="Dark"><i class="tdot t-Dark"></i>Dark</button>
       </div>
+      </div>
       <div class="grid" id="dexGrid"></div>
-      <div class="overlay" id="dexSheet"><div class="sheet dexEntry"></div></div>
+    </section>
+
+    <!-- STUDIO -->
+    <section id="studio" class="screen">
+      <header class="bar">
+        <button class="ghost small" id="btnStudioBack">←</button>
+        <div class="title">Sprite Studio</div>
+        <button class="ghost small btnTypes">Types</button>
+      </header>
+      <div class="studioWrap">
+        <div class="studioEd" id="stEditor"><p class="muted">Pick an image below to adjust how it's framed.</p></div>
+        <div class="studioList">
+          <div class="filterBar">
+            <div class="seg" id="stTabs"><button data-tab="f" class="on">Fighters</button><button data-tab="c">Costumes &amp; forms</button><button data-tab="s">Spirits</button></div>
+            <input id="stSearch" class="dexSearch" placeholder="Search">
+            <label class="chk"><input type="checkbox" id="stEdited"> Edited only</label>
+          </div>
+          <div class="grid" id="stGrid"></div>
+        </div>
+      </div>
     </section>
 
     <!-- BATTLE -->
@@ -65,10 +103,11 @@
       <header class="bar">
         <button class="ghost small" id="btnQuit">✕</button>
         <div class="title" id="turnInfo"></div>
-        <button class="ghost small" id="btnTypes">Types</button>
+        <button class="ghost small btnTypes">Types</button>
         <button class="ghost small" id="btnResults" hidden>Results</button>
         <button class="ghost small" id="btnSpeed">1x</button>
       </header>
+      <div class="bMain">
       <div class="sideHead enemy"><span id="enemyName"></span><div class="tmeter" id="enemyMeter"></div></div>
       <div class="bench enemy" id="enemyBench"></div>
       <div class="field" id="field">
@@ -79,13 +118,17 @@
       </div>
       <div class="bench me" id="myBench"></div>
       <div class="sideHead me"><span id="myName"></span><div class="tmeter" id="myMeter"></div></div>
+      </div>
+      <div class="bSide">
       <div class="panel" id="panel"></div>
       <div class="logbox"><div class="loghead">Action log</div><div id="logList"></div></div>
+      </div>
       <footer class="bar bottom"><button class="ghost small" id="btnReset">Reset</button><button id="btnEnd" class="big">Lock in</button></footer>
       <div class="fsOverlay" id="fsOverlay"></div>
       <div class="overlay" id="result"></div>
     </section>
 
+    <div class="overlay" id="dexSheet"><div class="sheet dexEntry"></div></div>
     <div class="overlay" id="types">
       <div class="sheet typesheet">
         <h2>Affinity chart</h2>
@@ -133,5 +176,6 @@
   <script src="/socket.io/socket.io.js"></script>
   <script src="patterns.js"></script>
   <script src="app.js"></script>
+  <script src="studio.js"></script>
 </body>
 </html>

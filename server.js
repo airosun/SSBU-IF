@@ -10,6 +10,38 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.get('/api/data', (req, res) => res.json({ fighters, assists, statuses }));
 app.get('/healthz', (req, res) => res.send('ok'));
 
+// ---- Sprite Studio: per-image focus (zoom + focal point) ----
+const fs = require('fs');
+const FOCUS_FILE = path.join(__dirname, 'data', 'focus.json');
+let FOCUS = {};
+try { FOCUS = JSON.parse(fs.readFileSync(FOCUS_FILE, 'utf8')); } catch (e) { FOCUS = {}; }
+const KEY_RE = /^(spirit:)?[A-Za-z0-9_\-/]{1,80}$/;
+const clampN = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
+function cleanFocus(obj) {
+  const out = {};
+  for (const [k, v] of Object.entries(obj || {})) {
+    if (!KEY_RE.test(k) || !v || typeof v !== 'object') continue;
+    out[k] = { x: Math.round(clampN(v.x, 0, 100, 50) * 10) / 10, y: Math.round(clampN(v.y, 0, 100, 50) * 10) / 10, z: Math.round(clampN(v.z, 1, 4, 1) * 100) / 100 };
+  }
+  return out;
+}
+function saveFocus() {
+  try { fs.writeFileSync(FOCUS_FILE, JSON.stringify(FOCUS, null, 1)); } catch (e) { console.error('focus save failed', e.message); }
+}
+app.use('/api/focus', express.json({ limit: '200kb' }));
+app.get('/api/focus', (req, res) => res.json(FOCUS));
+app.post('/api/focus', (req, res) => {
+  const b = req.body || {};
+  if (b.replace && typeof b.all === 'object') FOCUS = cleanFocus(b.all); // import a whole file
+  else if (typeof b.key === 'string' && KEY_RE.test(b.key)) {
+    if (b.reset) delete FOCUS[b.key];
+    else FOCUS[b.key] = cleanFocus({ [b.key]: b })[b.key];
+  } else return res.status(400).json({ error: 'Bad focus entry.' });
+  saveFocus();
+  io.emit('focus', FOCUS);
+  res.json({ ok: true, focus: FOCUS });
+});
+
 const server = http.createServer(app);
 const io = new Server(server);
 
