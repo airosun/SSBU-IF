@@ -6,6 +6,7 @@ const { fighters, assists, statuses } = require('./src/data');
 const engine = require('./src/engine');
 
 const app = express();
+app.set('trust proxy', 1); // Render sits in front: use the client's IP
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('/api/data', (req, res) => res.json({ fighters, assists, statuses }));
 app.get('/healthz', (req, res) => res.send('ok'));
@@ -30,7 +31,33 @@ function saveFocus() {
 }
 app.use('/api/focus', express.json({ limit: '200kb' }));
 app.get('/api/focus', (req, res) => res.json(FOCUS));
+// Saving needs the STUDIO_KEY env var; with none set, the Studio is read-only.
+const crypto = require('crypto');
+function keyOk(req) {
+  const want = process.env.STUDIO_KEY || '';
+  const got = String(req.get('x-studio-key') || '');
+  if (!want || !got) return false;
+  const a = crypto.createHash('sha256').update(want).digest();
+  const b = crypto.createHash('sha256').update(got).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+const tries = new Map(); // ip -> { n, t } — slow down key guessing
+function limited(req) {
+  const ip = req.ip, now = Date.now(), r = tries.get(ip) || { n: 0, t: now };
+  if (now - r.t > 10 * 60 * 1000) { r.n = 0; r.t = now; }
+  tries.set(ip, r);
+  return r.n >= 20;
+}
+app.post('/api/focus/check', (req, res) => {
+  if (!process.env.STUDIO_KEY) return res.status(503).json({ error: 'Saving is turned off: no STUDIO_KEY is set on the server.' });
+  if (limited(req)) return res.status(429).json({ error: 'Too many tries. Wait a few minutes.' });
+  if (!keyOk(req)) { tries.get(req.ip).n++; return res.status(401).json({ error: 'Wrong key.' }); }
+  res.json({ ok: true });
+});
 app.post('/api/focus', (req, res) => {
+  if (!process.env.STUDIO_KEY) return res.status(503).json({ error: 'Saving is turned off: no STUDIO_KEY is set on the server.' });
+  if (limited(req)) return res.status(429).json({ error: 'Too many tries. Wait a few minutes.' });
+  if (!keyOk(req)) { tries.get(req.ip).n++; return res.status(401).json({ error: 'Wrong key.' }); }
   const b = req.body || {};
   if (b.replace && typeof b.all === 'object') FOCUS = cleanFocus(b.all); // import a whole file
   else if (typeof b.key === 'string' && KEY_RE.test(b.key)) {

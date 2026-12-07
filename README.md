@@ -28,3 +28,6 @@ Deploys to Render with `render.yaml` (free web service).
 - **Dex** (home screen or the builder header): every fighter and Spirit with stats, attack ranges (normal / skill / Final Smash), skills, costumes and same-series links.
 - Alternate costumes live in `data/skins.json` with art in `public/images/skins/`. Pick one per fighter in the team builder.
 - Spirit art: `public/images/spirits/<spirit id>.webp|png|jpg`.
+
+## Sprite Studio key
+Saving in the Studio needs the `STUDIO_KEY` environment variable (set it in Render → Environment). Without it the Studio is view-only. Enter the same key in the Studio's lock box to unlock saving.

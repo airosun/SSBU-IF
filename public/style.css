@@ -469,3 +469,8 @@ button.big.danger { background: linear-gradient(180deg, #ff6b81, #e8344f); color
 
 @media (max-width: 899px) { .stStage { max-width: 230px; } .studioEd { padding: 10px; } }
 .pvCard { width: 64px; height: 62px; }
+
+.stLock { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); background: var(--bg3); border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; }
+.stLock.on { color: var(--good); }
+.stLock form { display: flex; gap: 6px; flex: 1; min-width: 200px; }
+.stLock input { padding: 6px 10px; font-size: 13px; }

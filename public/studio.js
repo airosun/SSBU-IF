@@ -4,6 +4,29 @@
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const st = { tab: 'f', q: '', edited: false, key: null, draft: null, back: 'home' };
+  let studioKey = localStorage.getItem('ssbuif-studio-key') || '';
+  let unlocked = false;
+  async function checkKey(k) {
+    const r = await fetch('/api/focus/check', { method: 'POST', headers: { 'x-studio-key': k } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Wrong key.');
+  }
+  function lockHTML() {
+    return unlocked
+      ? `<div class="stLock on"><span>🔓 Editing unlocked</span><button class="ghost small" id="stLockBtn">Lock</button></div>`
+      : `<div class="stLock"><span>🔒 Enter the studio key to save changes</span><form id="stKeyForm"><input type="password" id="stKey" placeholder="Studio key" autocomplete="current-password"><button class="small">Unlock</button></form></div>`;
+  }
+  function bindLock() {
+    const f = $('#stKeyForm');
+    if (f) f.onsubmit = async (e) => {
+      e.preventDefault();
+      const k = $('#stKey').value.trim(); if (!k) return;
+      try { await checkKey(k); studioKey = k; unlocked = true; localStorage.setItem('ssbuif-studio-key', k); window.SSBU.toast('Unlocked', true); renderEditor(); }
+      catch (err) { window.SSBU.toast(err.message); }
+    };
+    const b = $('#stLockBtn');
+    if (b) b.onclick = () => { unlocked = false; studioKey = ''; localStorage.removeItem('ssbuif-studio-key'); renderEditor(); };
+  }
 
   function images() {
     const D = window.SSBU.data();
@@ -56,11 +79,11 @@
   function renderEditor() {
     const item = cur();
     const ed = $('#stEditor');
-    if (!item) { ed.innerHTML = '<p class="muted">Pick an image below to adjust how it\'s framed.</p>'; return; }
+    if (!item) { ed.innerHTML = lockHTML() + '<p class="muted">Pick an image below to adjust how it\'s framed.</p>'; bindLock(); return; }
     const f = st.draft;
     const saved = window.SSBU.focus()[item.key];
     const dirty = JSON.stringify(saved || defOf(item.kind)) !== JSON.stringify(f);
-    ed.innerHTML = `<div class="stHead"><div><b>${esc(item.name)}</b> <span class="muted">${esc(item.sub)}</span></div><span class="stState ${dirty ? 'dirty' : ''}">${dirty ? 'Unsaved' : saved ? 'Saved' : 'Default'}</span></div>
+    ed.innerHTML = lockHTML() + `<div class="stHead"><div><b>${esc(item.name)}</b> <span class="muted">${esc(item.sub)}</span></div><span class="stState ${dirty ? 'dirty' : ''}">${dirty ? 'Unsaved' : saved ? 'Saved' : 'Default'}</span></div>
       <div class="stMain">
         <div class="stStage"><div class="portrait ${item.kind === 's' ? 'spP' : ''}" id="stDrag"><img src="${esc(item.src)}" style="${styleOf(f)}" alt="" draggable="false"></div>
           <i class="stDot" style="left:${f.x}%;top:${f.y}%"></i><div class="stTip">Drag to move the focus · scroll or use the slider to zoom</div></div>
@@ -68,16 +91,17 @@
           <label>Zoom <b>${f.z.toFixed(2)}×</b><input type="range" min="1" max="3" step="0.01" value="${f.z}" data-k="z"></label>
           <label>Focus X <b>${Math.round(f.x)}%</b><input type="range" min="0" max="100" step="0.5" value="${f.x}" data-k="x"></label>
           <label>Focus Y <b>${Math.round(f.y)}%</b><input type="range" min="0" max="100" step="0.5" value="${f.y}" data-k="y"></label>
-          <div class="stBtns"><button id="stReset">Reset</button><button class="big" id="stSave" ${dirty ? '' : 'disabled'}>Save</button></div>
+          <div class="stBtns"><button id="stReset" ${unlocked ? '' : 'disabled'}>Reset</button><button class="big" id="stSave" ${dirty && unlocked ? '' : 'disabled'}>${unlocked ? 'Save' : 'Locked'}</button></div>
           ${previews(item, f)}
         </div>
       </div>
-      <div class="stIO"><button class="ghost small" id="stExport">Download focus.json</button><label class="ghost small fileBtn">Import focus.json<input type="file" id="stImport" accept="application/json,.json"></label></div>`;
+      <div class="stIO"><button class="ghost small" id="stExport">Download focus.json</button>${unlocked ? '<label class="ghost small fileBtn">Import focus.json<input type="file" id="stImport" accept="application/json,.json"></label>' : ''}</div>`;
+    bindLock();
     ed.querySelectorAll('input[type=range]').forEach((r) => r.oninput = () => { st.draft[r.dataset.k] = +r.value; refresh(); });
     $('#stReset').onclick = () => { st.draft = defOf(item.kind); save(true); };
     $('#stSave').onclick = () => save(false);
     $('#stExport').onclick = exportFile;
-    $('#stImport').onchange = importFile;
+    if ($('#stImport')) $('#stImport').onchange = importFile;
     const stage = $('#stDrag');
     let drag = null;
     stage.onpointerdown = (e) => { drag = { x: e.clientX, y: e.clientY, f: { ...st.draft } }; stage.setPointerCapture(e.pointerId); };
@@ -101,11 +125,12 @@
     const saved = window.SSBU.focus()[item.key];
     const dirty = JSON.stringify(saved || defOf(item.kind)) !== JSON.stringify(f);
     const s = $('#stEditor .stState'); s.textContent = dirty ? 'Unsaved' : saved ? 'Saved' : 'Default'; s.classList.toggle('dirty', dirty);
-    $('#stSave').disabled = !dirty;
+    $('#stSave').disabled = !dirty || !unlocked;
   }
   async function post(body) {
-    const r = await fetch('/api/focus', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const j = await r.json();
+    const r = await fetch('/api/focus', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-studio-key': studioKey }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401) { unlocked = false; studioKey = ''; localStorage.removeItem('ssbuif-studio-key'); renderEditor(); }
     if (!r.ok) throw new Error(j.error || 'Save failed');
     window.SSBU.setFocus(j.focus);
   }
@@ -129,6 +154,7 @@
 
   window.Studio = {
     open() {
+      if (studioKey && !unlocked) checkKey(studioKey).then(() => { unlocked = true; renderEditor(); }).catch(() => { studioKey = ''; localStorage.removeItem('ssbuif-studio-key'); });
       const a = document.querySelector('.screen.active');
       if (a && a.id !== 'studio') st.back = a.id;
       window.SSBU.show('studio'); renderList(); renderEditor();
